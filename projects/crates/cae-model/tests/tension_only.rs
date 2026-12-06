@@ -88,8 +88,8 @@ fn slack_cable_that_removes_stability_reports_a_mechanism() {
     model.add_load("b", None, Some(-1000.0)).expect("downward load");
 
     let error = solve_tension_only(&model, 20, 1e-9).expect_err("mechanism");
-    assert_eq!(error.code, "model/mechanism");
-    assert!(error.message.contains("singular") || error.message.contains("mechanism"));
+    assert_eq!(error.code(), "model/mechanism");
+    assert!(error.message().contains("singular") || error.message().contains("mechanism"));
 }
 
 #[test]
@@ -99,7 +99,7 @@ fn beams_cannot_be_tension_only() {
     model.add_node("b", L, 0.0).expect("b");
     model.add_element_kind("e1", "a", "b", None, ElementKind::Beam, Some(1.0e6), None).expect("beam");
     let error: CaeError = model.set_element_tension_only("e1", true).expect_err("beam rejection");
-    assert_eq!(error.code, "element/tension-only-requires-truss");
+    assert_eq!(error.code(), "element/tension-only-requires-truss");
 
     let mut document = model.clone();
     document.elements[0].tension_only = true;

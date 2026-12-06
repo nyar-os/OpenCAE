@@ -119,14 +119,14 @@ fn truss_stress_recovery_needs_no_section() {
 fn beam_stress_recovery_requires_a_section() {
     let model = cantilever(None, None);
     let error = solve_stress(&model, 3).expect_err("missing section");
-    assert_eq!(error.code, "material/missing-section");
+    assert_eq!(error.code(), "material/missing-section");
 }
 
 #[test]
 fn stress_recovery_requires_at_least_two_stations() {
     let model = cantilever(Some(Section::rectangle(10.0, 20.0).expect("section")), None);
     let error = solve_stress(&model, 1).expect_err("one station");
-    assert_eq!(error.code, "analysis/invalid-stations");
+    assert_eq!(error.code(), "analysis/invalid-stations");
 }
 
 #[test]

@@ -131,7 +131,7 @@ fn under_constrained_model_reports_mechanism() {
     );
 
     let error = solve(&model).expect_err("mechanism must not solve");
-    assert_eq!(error.code, "model/mechanism");
+    assert_eq!(error.code(), "model/mechanism");
     assert_eq!(error.exit_code(), 1);
 }
 
@@ -404,7 +404,7 @@ fn three_dimensional_under_constrained_model_reports_mechanism() {
         "issues: {issues:?}"
     );
     let error = solve(&model).expect_err("mechanism must not solve");
-    assert_eq!(error.code, "model/mechanism");
+    assert_eq!(error.code(), "model/mechanism");
 }
 
 #[test]
@@ -466,7 +466,7 @@ fn legacy_two_dimensional_document_defaults_dimension_and_z() {
 fn two_dimensional_documents_reject_z_fields() {
     let mut model = single_bar_model();
     let error = model.add_node_3d("n3", 0.0, 0.0, 10.0).expect_err("z must be rejected");
-    assert_eq!(error.code, "document/dimension-mismatch");
+    assert_eq!(error.code(), "document/dimension-mismatch");
     assert_eq!(error.exit_code(), 1);
 
     let mut z_node = single_bar_model();

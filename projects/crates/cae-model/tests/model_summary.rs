@@ -117,25 +117,25 @@ fn three_dimensional_truss_has_three_translations_per_node() {
 fn summary_reports_stable_errors_instead_of_guessing() {
     let mut model = bar_model();
     model.material.density = f64::NAN;
-    assert_eq!(summarize_model(&model).expect_err("NaN density").code, "material/invalid-density");
+    assert_eq!(summarize_model(&model).expect_err("NaN density").code(), "material/invalid-density");
 
     let mut model = bar_model();
     model.material.density = -1.0;
-    assert_eq!(summarize_model(&model).expect_err("negative density").code, "material/invalid-density");
+    assert_eq!(summarize_model(&model).expect_err("negative density").code(), "material/invalid-density");
 
     let mut model = bar_model();
     model.nodes[1].mass = -0.5;
-    assert_eq!(summarize_model(&model).expect_err("negative mass").code, "node/invalid-mass");
+    assert_eq!(summarize_model(&model).expect_err("negative mass").code(), "node/invalid-mass");
 
     let mut model = bar_model();
     model.nodes[0].x = f64::INFINITY;
-    assert_eq!(summarize_model(&model).expect_err("non-finite coordinate").code, "node/invalid-coordinate");
+    assert_eq!(summarize_model(&model).expect_err("non-finite coordinate").code(), "node/invalid-coordinate");
 
     let mut model = bar_model();
     model.material.area = 0.0;
-    assert_eq!(summarize_model(&model).expect_err("zero area").code, "material/invalid");
+    assert_eq!(summarize_model(&model).expect_err("zero area").code(), "material/invalid");
 
     let mut model = bar_model();
     model.elements[0].from = "missing".to_string();
-    assert_eq!(summarize_model(&model).expect_err("unknown node").code, "element/unknown-node");
+    assert_eq!(summarize_model(&model).expect_err("unknown node").code(), "element/unknown-node");
 }

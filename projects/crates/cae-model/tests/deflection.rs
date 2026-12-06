@@ -130,7 +130,7 @@ fn truss_elements_are_sampled_as_straight_members() {
 fn deflection_sampling_requires_at_least_two_stations() {
     let model = beam_model();
     let error = solve_deflection(&model, 1).expect_err("one station");
-    assert_eq!(error.code, "analysis/invalid-stations");
+    assert_eq!(error.code(), "analysis/invalid-stations");
 }
 
 #[test]

@@ -103,24 +103,24 @@ fn recognised_but_unrepresented_features_are_reported() {
 #[test]
 fn malformed_line_reports_its_line_number() {
     let error = import_abaqus_file(&fixture("malformed.inp"), Units::Millimeter).expect_err("must fail");
-    assert_eq!(error.code, "import/abaqus-malformed-line");
-    assert!(error.message.contains("line 2"), "{}", error.message);
-    assert!(error.message.contains("2 or 3 coordinates"), "{}", error.message);
+    assert_eq!(error.code(), "import/abaqus-malformed-line");
+    assert!(error.message().contains("line 2"), "{}", error.message());
+    assert!(error.message().contains("2 or 3 coordinates"), "{}", error.message());
 }
 
 #[test]
 fn unknown_node_reference_is_an_error_with_the_line() {
     let error = import_abaqus_file(&fixture("unknown-node.inp"), Units::Millimeter).expect_err("must fail");
-    assert_eq!(error.code, "import/abaqus-unknown-node");
-    assert!(error.message.contains("line 4"), "{}", error.message);
-    assert!(error.message.contains("unknown node `2`"), "{}", error.message);
+    assert_eq!(error.code(), "import/abaqus-unknown-node");
+    assert!(error.message().contains("line 4"), "{}", error.message());
+    assert!(error.message().contains("unknown node `2`"), "{}", error.message());
 }
 
 #[test]
 fn include_is_rejected_instead_of_skipped() {
     let error = import_abaqus_file(&fixture("include.inp"), Units::Millimeter).expect_err("must fail");
-    assert_eq!(error.code, "import/abaqus-unsupported-include");
-    assert!(error.message.contains("line 1"), "{}", error.message);
+    assert_eq!(error.code(), "import/abaqus-unsupported-include");
+    assert!(error.message().contains("line 1"), "{}", error.message());
 }
 
 #[test]
@@ -156,7 +156,7 @@ fn session_import_writes_a_new_deterministic_document() {
     assert_eq!(fs::read(&first).expect("first file"), fs::read(&second).expect("second file"));
 
     let error = session.import_abaqus(&fixture("minimal.inp"), &first, None).expect_err("must refuse");
-    assert_eq!(error.code, "file/exists");
+    assert_eq!(error.code(), "file/exists");
 
     let summary = session.summary().expect("open document");
     assert_eq!(summary.nodes, 2);

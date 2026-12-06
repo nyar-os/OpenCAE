@@ -180,7 +180,7 @@ fn a_failing_combination_propagates_the_solver_code() {
     });
 
     let error = solve_envelope(&model).expect_err("an unknown pattern must fail the envelope");
-    assert_eq!(error.code, "combination/unknown-pattern");
+    assert_eq!(error.code(), "combination/unknown-pattern");
 }
 
 const CSV_HEADER: &str = "section,id,component,min,max,minCombination,maxCombination";
@@ -308,7 +308,7 @@ fn a_failing_combination_writes_neither_the_json_report_nor_the_csv() {
     session.open(&source).expect("open");
     let error = session.envelope(Some(&json), Some(&csv)).expect_err("a failing case must fail");
 
-    assert_eq!(error.code, "combination/unknown-pattern");
+    assert_eq!(error.code(), "combination/unknown-pattern");
     assert!(!json.exists(), "a failed solve must not write the JSON report");
     assert!(!csv.exists(), "a failed solve must not write the CSV report");
 }

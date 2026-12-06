@@ -279,18 +279,18 @@ fn svg_export_reports_stable_errors() {
 
     let empty = Model::new(Units::Millimeter);
     let error: CaeError = export_svg(&empty, &solution, 1.0, &directory.join("empty.svg")).expect_err("empty model");
-    assert_eq!(error.code, "export/no-solution");
+    assert_eq!(error.code(), "export/no-solution");
 
     let error = export_svg(&model, &solution, 0.0, &directory.join("zero.svg")).expect_err("zero scale");
-    assert_eq!(error.code, "export/invalid-scale");
+    assert_eq!(error.code(), "export/invalid-scale");
 
     let error = export_svg(&model, &solution, f64::NAN, &directory.join("nan.svg")).expect_err("NaN scale");
-    assert_eq!(error.code, "export/invalid-scale");
+    assert_eq!(error.code(), "export/invalid-scale");
 
     let mut mismatched = model.clone();
     mismatched.add_node("extra", 1000.0, 1000.0).expect("extra node");
     let error = export_svg(&mismatched, &solution, 1.0, &directory.join("mismatch.svg")).expect_err("mismatched solution");
-    assert_eq!(error.code, "export/mismatch");
+    assert_eq!(error.code(), "export/mismatch");
 
     assert!(!directory.join("zero.svg").exists());
     let _ = session;
@@ -378,7 +378,7 @@ fn svg_displacement_contour_reports_the_bar_extension() {
 #[test]
 fn svg_contour_rejects_unknown_quantities_and_non_svg_formats() {
     let error = "pressure".parse::<ContourQuantity>().expect_err("unknown quantity");
-    assert_eq!(error.code, "export/invalid-contour");
+    assert_eq!(error.code(), "export/invalid-contour");
 
     let directory = temporary_dir("contour-errors");
     let path = directory.join("bar.ocae");
@@ -390,5 +390,5 @@ fn svg_contour_rejects_unknown_quantities_and_non_svg_formats() {
             ExportOptions { contour: Some(ContourQuantity::Axial), ..ExportOptions::default() },
         )
         .expect_err("contour on CSV must fail");
-    assert_eq!(error.code, "export/invalid-contour");
+    assert_eq!(error.code(), "export/invalid-contour");
 }

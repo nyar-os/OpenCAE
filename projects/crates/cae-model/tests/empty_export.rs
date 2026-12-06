@@ -24,7 +24,7 @@ fn empty_model_exports_report_clean_errors_or_write_content() {
         let error = session
             .export_with_options(format, &target, ExportOptions::default())
             .expect_err("an unsolved model cannot be exported");
-        assert!(error.message.contains("at least 1 node"), "{}: {}", format.as_str(), error.message);
+        assert!(error.message().contains("at least 1 node"), "{}: {}", format.as_str(), error.message());
     }
     let _ = fs::remove_dir_all(&directory);
 }

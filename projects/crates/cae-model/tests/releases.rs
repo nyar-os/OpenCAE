@@ -106,7 +106,7 @@ fn release_validation_rejects_invalid_input() {
     truss.add_support("n1", true, true).expect("pin");
     truss.add_support("n2", false, true).expect("guide");
     let error = truss.set_element_release("t1", Some(EndRelease { start: true, end: false })).expect_err("truss release");
-    assert_eq!(error.code, "element/release-requires-beam");
+    assert_eq!(error.code(), "element/release-requires-beam");
     truss.elements[0].release = Some(EndRelease { start: true, end: false });
     assert!(
         truss.validate().iter().any(|issue| issue.code == "element/release-requires-beam" && issue.severity == Severity::Error)
@@ -115,11 +115,11 @@ fn release_validation_rejects_invalid_input() {
     let mut model = beam(&[("n1", 0.0), ("n2", L)]);
     model.add_element_kind("b1", "n1", "n2", None, ElementKind::Beam, Some(I), None).expect("beam");
     assert_eq!(
-        model.set_element_release("b1", Some(EndRelease::default())).expect_err("empty release").code,
+        model.set_element_release("b1", Some(EndRelease::default())).expect_err("empty release").code(),
         "element/invalid-release"
     );
     assert_eq!(
-        model.set_element_release("missing", Some(EndRelease { start: true, end: false })).expect_err("unknown").code,
+        model.set_element_release("missing", Some(EndRelease { start: true, end: false })).expect_err("unknown").code(),
         "element/unknown-id"
     );
 

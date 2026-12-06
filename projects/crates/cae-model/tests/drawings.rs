@@ -138,7 +138,7 @@ fn reactions_drawing_rejects_an_empty_model() {
     let solution = solve(&model).expect("solve");
     let empty = Model::new(Units::Millimeter);
     let error = export_reactions_svg(&empty, &solution, &directory.join("reactions.svg")).expect_err("empty model");
-    assert_eq!(error.code, "export/no-solution");
+    assert_eq!(error.code(), "export/no-solution");
 }
 
 #[test]
@@ -154,7 +154,7 @@ fn reactions_drawing_rejects_a_model_without_supports() {
     unsupported.add_element("e2", "n2", "n3", None).expect("e2");
     unsupported.set_material(Some("steel".to_string()), 210_000.0, 100.0);
     let error = export_reactions_svg(&unsupported, &solution, &directory.join("reactions.svg")).expect_err("no supports");
-    assert_eq!(error.code, "export/no-reactions");
+    assert_eq!(error.code(), "export/no-reactions");
 }
 
 #[test]
@@ -217,7 +217,7 @@ fn displacement_drawing_rejects_an_empty_model() {
     let solution = solve(&model).expect("solve");
     let empty = Model::new(Units::Millimeter);
     let error = export_displacement_svg(&empty, &solution, 1.0, &directory.join("displacements.svg")).expect_err("empty model");
-    assert_eq!(error.code, "export/no-solution");
+    assert_eq!(error.code(), "export/no-solution");
 }
 
 #[test]
@@ -232,7 +232,7 @@ fn displacement_drawing_rejects_invalid_scale() {
             ExportOptions { drawing: Some(DrawingKind::Displacement), scale: Some(0.0), ..ExportOptions::default() },
         )
         .expect_err("zero scale must be rejected");
-    assert_eq!(error.code, "export/invalid-scale");
+    assert_eq!(error.code(), "export/invalid-scale");
 }
 
 #[test]
@@ -331,7 +331,7 @@ fn forces_drawing_labels_a_uniformly_zero_diagram() {
 #[test]
 fn drawing_option_reports_stable_errors() {
     let error = "pressure".parse::<DrawingKind>().expect_err("unknown kind");
-    assert_eq!(error.code, "export/invalid-drawing");
+    assert_eq!(error.code(), "export/invalid-drawing");
 
     let directory = temporary_dir("drawing-errors");
     let model = uniformly_loaded_beam();
@@ -340,7 +340,7 @@ fn drawing_option_reports_stable_errors() {
     let error = session
         .export_with_options(ExportFormat::Csv, &directory.join("csv"), forces_options())
         .expect_err("drawing on CSV must fail");
-    assert_eq!(error.code, "export/invalid-drawing");
+    assert_eq!(error.code(), "export/invalid-drawing");
 
     let error = session
         .export_with_options(
@@ -353,7 +353,7 @@ fn drawing_option_reports_stable_errors() {
             },
         )
         .expect_err("drawing and contour cannot combine");
-    assert_eq!(error.code, "export/invalid-drawing");
+    assert_eq!(error.code(), "export/invalid-drawing");
     assert!(!directory.join("both.svg").exists());
 
     // A directory target picks the documented default file name.
@@ -459,7 +459,7 @@ fn modal_drawing_reports_models_without_masses() {
             ExportOptions { drawing: Some(DrawingKind::Modal), ..ExportOptions::default() },
         )
         .expect_err("a massless model has no modes");
-    assert_eq!(error.code, "material/invalid-density");
+    assert_eq!(error.code(), "material/invalid-density");
 }
 
 #[test]

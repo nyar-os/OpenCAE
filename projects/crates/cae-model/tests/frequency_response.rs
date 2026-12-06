@@ -87,26 +87,29 @@ fn zero_frequency_limit_reproduces_the_static_displacement() {
 fn invalid_sweeps_and_models_are_rejected() {
     let model = single_dof();
     assert_eq!(
-        solve_frequency_response(&model, 0, 0, 0.05, 0.0, 10.0, 11).expect_err("zero modes").code,
+        solve_frequency_response(&model, 0, 0, 0.05, 0.0, 10.0, 11).expect_err("zero modes").code(),
         "analysis/invalid-modes"
     );
     assert_eq!(
-        solve_frequency_response(&model, 1, 0, 0.05, 0.0, 10.0, 1).expect_err("too few points").code,
+        solve_frequency_response(&model, 1, 0, 0.05, 0.0, 10.0, 1).expect_err("too few points").code(),
         "analysis/invalid-points"
     );
     assert_eq!(
-        solve_frequency_response(&model, 1, 0, 0.05, 10.0, 10.0, 11).expect_err("empty range").code,
+        solve_frequency_response(&model, 1, 0, 0.05, 10.0, 10.0, 11).expect_err("empty range").code(),
         "analysis/invalid-range"
     );
     assert_eq!(
-        solve_frequency_response(&model, 1, 0, 0.0, 0.0, 10.0, 11).expect_err("zero damping").code,
+        solve_frequency_response(&model, 1, 0, 0.0, 0.0, 10.0, 11).expect_err("zero damping").code(),
         "analysis/invalid-damping"
     );
-    assert_eq!(solve_frequency_response(&model, 1, 2, 0.05, 0.0, 10.0, 11).expect_err("axis z").code, "analysis/invalid-axis");
+    assert_eq!(
+        solve_frequency_response(&model, 1, 2, 0.05, 0.0, 10.0, 11).expect_err("axis z").code(),
+        "analysis/invalid-axis"
+    );
     let mut massless = single_dof();
     massless.set_material_full(None, E, A, 0.0);
     assert_eq!(
-        solve_frequency_response(&massless, 1, 0, 0.05, 0.0, 10.0, 11).expect_err("zero density").code,
+        solve_frequency_response(&massless, 1, 0, 0.05, 0.0, 10.0, 11).expect_err("zero density").code(),
         "material/invalid-density"
     );
 }

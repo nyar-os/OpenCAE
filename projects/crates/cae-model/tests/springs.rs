@@ -120,20 +120,20 @@ fn cantilever_root_rotational_spring_matches_the_analytic_solution() {
 #[test]
 fn spring_validation_rejects_invalid_input() {
     let mut negative = axial_bar();
-    assert_eq!(negative.set_spring("n2", Some(-1.0), None, None, None).expect_err("negative").code, "support/invalid-spring");
+    assert_eq!(negative.set_spring("n2", Some(-1.0), None, None, None).expect_err("negative").code(), "support/invalid-spring");
 
     let mut zero = axial_bar();
-    assert_eq!(zero.set_spring("n2", Some(0.0), None, None, None).expect_err("zero").code, "support/invalid-spring");
+    assert_eq!(zero.set_spring("n2", Some(0.0), None, None, None).expect_err("zero").code(), "support/invalid-spring");
 
     let mut unknown = axial_bar();
     assert_eq!(
-        unknown.set_spring("missing", Some(1.0), None, None, None).expect_err("unknown node").code,
+        unknown.set_spring("missing", Some(1.0), None, None, None).expect_err("unknown node").code(),
         "support/unknown-node"
     );
 
     let mut wrong_dimension = axial_bar();
     assert_eq!(
-        wrong_dimension.set_spring("n2", None, None, Some(1.0), None).expect_err("kz in 2D").code,
+        wrong_dimension.set_spring("n2", None, None, Some(1.0), None).expect_err("kz in 2D").code(),
         "document/dimension-mismatch"
     );
 

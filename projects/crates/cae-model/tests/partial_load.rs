@@ -91,11 +91,11 @@ fn a_full_span_load_span_is_equivalent_to_the_default() {
 fn load_span_edits_reject_invalid_input() {
     let mut model = simply_supported_partial();
     assert_eq!(
-        model.set_element_load_span("b1", Some((0.75, 0.25))).expect_err("reversed span").code,
+        model.set_element_load_span("b1", Some((0.75, 0.25))).expect_err("reversed span").code(),
         "element/invalid-load-span"
     );
-    assert_eq!(model.set_element_load_span("b1", Some((0.0, 1.5))).expect_err("outside").code, "element/invalid-load-span");
-    assert_eq!(model.set_element_load_span("missing", Some((0.25, 0.75))).expect_err("unknown").code, "element/unknown-id");
+    assert_eq!(model.set_element_load_span("b1", Some((0.0, 1.5))).expect_err("outside").code(), "element/invalid-load-span");
+    assert_eq!(model.set_element_load_span("missing", Some((0.25, 0.75))).expect_err("unknown").code(), "element/unknown-id");
     model.set_element_load_span("b1", None).expect("clear");
 
     let mut truss = Model::new(Units::Millimeter);
@@ -103,7 +103,7 @@ fn load_span_edits_reject_invalid_input() {
     truss.add_node("n2", L, 0.0).expect("n2");
     truss.add_element("e1", "n1", "n2", None).expect("bar");
     assert_eq!(
-        truss.set_element_load_span("e1", Some((0.25, 0.75))).expect_err("truss").code,
+        truss.set_element_load_span("e1", Some((0.25, 0.75))).expect_err("truss").code(),
         "element/distributed-load-requires-beam"
     );
 
@@ -112,7 +112,7 @@ fn load_span_edits_reject_invalid_input() {
     undeclared.add_node("n2", L, 0.0).expect("n2");
     undeclared.add_element_kind("b1", "n1", "n2", None, ElementKind::Beam, Some(I), None).expect("beam");
     assert_eq!(
-        undeclared.set_element_load_span("b1", Some((0.25, 0.75))).expect_err("no load").code,
+        undeclared.set_element_load_span("b1", Some((0.25, 0.75))).expect_err("no load").code(),
         "element/missing-distributed-load"
     );
 }

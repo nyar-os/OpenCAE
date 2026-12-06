@@ -62,8 +62,8 @@ fn merge_rejects_an_element_that_would_collapse() {
     let revision = model.revision;
 
     let error = model.merge_nodes("a", "b").expect_err("the element would become a self-loop");
-    assert_eq!(error.code, "element/degenerate");
-    assert!(error.message.contains("e1"), "message: {}", error.message);
+    assert_eq!(error.code(), "element/degenerate");
+    assert!(error.message().contains("e1"), "message: {}", error.message());
     assert_eq!(model.revision, revision, "a rejected merge keeps the revision");
     assert_eq!(model.nodes.len(), 2);
     assert_eq!(model.elements.len(), 1);
@@ -77,8 +77,8 @@ fn merge_rejects_conflicting_prescribed_displacements() {
     let revision = model.revision;
 
     let error = model.merge_nodes("b", "c").expect_err("different settlements cannot merge");
-    assert_eq!(error.code, "support/merge-conflict");
-    assert!(error.message.contains("prescribed"), "message: {}", error.message);
+    assert_eq!(error.code(), "support/merge-conflict");
+    assert!(error.message().contains("prescribed"), "message: {}", error.message());
     assert_eq!(model.revision, revision);
     assert_eq!(model.supports.len(), 2);
 }
@@ -90,15 +90,15 @@ fn merge_rejects_an_inclined_direction_combined_with_a_rigid_support() {
     model.add_support("c", true, false).expect("rigid support c");
 
     let error = model.merge_nodes("b", "c").expect_err("the constraint frames conflict");
-    assert_eq!(error.code, "support/merge-conflict");
+    assert_eq!(error.code(), "support/merge-conflict");
     assert_eq!(model.supports.len(), 2);
 }
 
 #[test]
 fn merge_reports_unknown_and_identical_identifiers() {
     let mut model = disconnected_bars();
-    assert_eq!(model.merge_nodes("b", "b").expect_err("same id").code, "node/merge-invalid");
-    assert_eq!(model.merge_nodes("missing", "b").expect_err("unknown source").code, "node/unknown-id");
-    assert_eq!(model.merge_nodes("b", "missing").expect_err("unknown target").code, "node/unknown-id");
+    assert_eq!(model.merge_nodes("b", "b").expect_err("same id").code(), "node/merge-invalid");
+    assert_eq!(model.merge_nodes("missing", "b").expect_err("unknown source").code(), "node/unknown-id");
+    assert_eq!(model.merge_nodes("b", "missing").expect_err("unknown target").code(), "node/unknown-id");
     assert_eq!(model.nodes.len(), 4);
 }

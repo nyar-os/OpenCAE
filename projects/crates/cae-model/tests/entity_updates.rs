@@ -111,9 +111,9 @@ fn node_move_rejects_unknown_ids_empty_requests_and_two_dimensional_z() {
     let mut model = bar_model();
     let revision = model.revision;
 
-    assert_eq!(model.update_node("missing", Some(1.0), None, None).expect_err("unknown id").code, "node/unknown-id");
-    assert_eq!(model.update_node("n2", None, None, None).expect_err("empty request").code, "node/invalid-coordinate");
-    assert_eq!(model.update_node("n2", None, None, Some(1.0)).expect_err("z in 2d").code, "document/dimension-mismatch");
+    assert_eq!(model.update_node("missing", Some(1.0), None, None).expect_err("unknown id").code(), "node/unknown-id");
+    assert_eq!(model.update_node("n2", None, None, None).expect_err("empty request").code(), "node/invalid-coordinate");
+    assert_eq!(model.update_node("n2", None, None, Some(1.0)).expect_err("z in 2d").code(), "document/dimension-mismatch");
 
     assert_eq!(model.revision, revision);
     let node = model.node("n2").expect("node n2");
@@ -125,7 +125,7 @@ fn node_move_that_would_collapse_an_element_is_rejected_without_mutating() {
     let mut model = bar_model();
     let revision = model.revision;
 
-    assert_eq!(model.update_node("n2", Some(0.0), Some(0.0), None).expect_err("zero length").code, "element/zero-length");
+    assert_eq!(model.update_node("n2", Some(0.0), Some(0.0), None).expect_err("zero length").code(), "element/zero-length");
 
     assert_eq!(model.revision, revision);
     let node = model.node("n2").expect("node n2");
@@ -175,18 +175,21 @@ fn element_reconnect_rejects_invalid_endpoints() {
     model.add_node("n3", 0.0, 0.0).expect("node n3");
     let revision = model.revision;
 
-    assert_eq!(model.update_element_endpoints("missing", None, Some("n2")).expect_err("unknown id").code, "element/unknown-id");
     assert_eq!(
-        model.update_element_endpoints("e1", None, Some("missing")).expect_err("unknown node").code,
+        model.update_element_endpoints("missing", None, Some("n2")).expect_err("unknown id").code(),
+        "element/unknown-id"
+    );
+    assert_eq!(
+        model.update_element_endpoints("e1", None, Some("missing")).expect_err("unknown node").code(),
         "element/unknown-node"
     );
-    assert_eq!(model.update_element_endpoints("e1", None, None).expect_err("empty request").code, "element/degenerate");
+    assert_eq!(model.update_element_endpoints("e1", None, None).expect_err("empty request").code(), "element/degenerate");
     assert_eq!(
-        model.update_element_endpoints("e1", Some("n2"), Some("n2")).expect_err("same endpoint").code,
+        model.update_element_endpoints("e1", Some("n2"), Some("n2")).expect_err("same endpoint").code(),
         "element/degenerate"
     );
     assert_eq!(
-        model.update_element_endpoints("e1", None, Some("n3")).expect_err("coincident nodes").code,
+        model.update_element_endpoints("e1", None, Some("n3")).expect_err("coincident nodes").code(),
         "element/zero-length"
     );
 
@@ -369,7 +372,7 @@ fn element_update_rejects_conflicts_empty_requests_and_unknown_elements() {
         ElementUpdate { clear_load: true, distributed_load_to: Some(0.8), ..ElementUpdate::default() },
     ];
     for update in load_conflicts {
-        assert_eq!(model.update_element_with("b1", &update).expect_err("load conflict").code, "session/argument-invalid");
+        assert_eq!(model.update_element_with("b1", &update).expect_err("load conflict").code(), "session/argument-invalid");
     }
     let temperature_conflicts = [
         ElementUpdate { clear_temperature: true, temperature: Some(10.0), ..ElementUpdate::default() },
@@ -377,26 +380,26 @@ fn element_update_rejects_conflicts_empty_requests_and_unknown_elements() {
     ];
     for update in temperature_conflicts {
         assert_eq!(
-            model.update_element_with("b1", &update).expect_err("temperature conflict").code,
+            model.update_element_with("b1", &update).expect_err("temperature conflict").code(),
             "session/argument-invalid"
         );
     }
     assert_eq!(
-        model.update_element_with("b1", &ElementUpdate::default()).expect_err("empty request").code,
+        model.update_element_with("b1", &ElementUpdate::default()).expect_err("empty request").code(),
         "session/argument-invalid"
     );
     assert_eq!(
         model
             .update_element_with("b1", &ElementUpdate { distributed_load_from: Some(0.25), ..ElementUpdate::default() })
             .expect_err("lone start fraction")
-            .code,
+            .code(),
         "element/invalid-load-span"
     );
     assert_eq!(
         model
             .update_element_with("b1", &ElementUpdate { distributed_load_to: Some(0.75), ..ElementUpdate::default() })
             .expect_err("lone end fraction")
-            .code,
+            .code(),
         "element/invalid-load-span"
     );
     assert_eq!(
@@ -411,14 +414,14 @@ fn element_update_rejects_conflicts_empty_requests_and_unknown_elements() {
                 },
             )
             .expect_err("reversed span")
-            .code,
+            .code(),
         "element/invalid-load-span"
     );
     assert_eq!(
         model
             .update_element_with("missing", &ElementUpdate { temperature: Some(1.0), ..ElementUpdate::default() })
             .expect_err("unknown element")
-            .code,
+            .code(),
         "element/unknown-id"
     );
 

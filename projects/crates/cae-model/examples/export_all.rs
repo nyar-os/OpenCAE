@@ -8,7 +8,7 @@ use cae_model::{ContourQuantity, ExportFormat, ExportOptions, OpenCae, OpenCaeOp
 fn export(session: &OpenCae, out: &Path, format: ExportFormat, name: &str, options: ExportOptions) {
     match session.export_with_options(format, &out.join(name), options) {
         Ok(report) => println!("OK {name}: {:?}", report.files),
-        Err(err) => println!("ERR {name}: {}", err.message),
+        Err(err) => println!("ERR {name}: {}", err.message()),
     }
 }
 

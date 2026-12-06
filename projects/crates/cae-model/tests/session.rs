@@ -175,7 +175,7 @@ fn session_prescribes_a_displacement_and_solves_the_settled_model() {
     assert_close(fixed.fx, -expected_force, 1e-12);
 
     assert_eq!(
-        session.prescribe_displacement("n2", None, None, None, None).expect_err("no component").code,
+        session.prescribe_displacement("n2", None, None, None, None).expect_err("no component").code(),
         "support/no-freedom"
     );
 }
@@ -187,24 +187,24 @@ fn session_reports_stable_codes_for_invalid_operations() {
     let mut session = OpenCae::new(OpenCaeOptions::default());
 
     // Editing before create/open is a session error.
-    assert_eq!(session.solve(None).expect_err("no document").code, "session/no-document");
+    assert_eq!(session.solve(None).expect_err("no document").code(), "session/no-document");
 
     session.create(&path, OpenCaeOptions::default()).expect("create");
 
     // Creating over an existing file is refused instead of truncated.
     let mut other = OpenCae::new(OpenCaeOptions::default());
-    assert_eq!(other.create(&path, OpenCaeOptions::default()).expect_err("exists").code, "file/exists");
+    assert_eq!(other.create(&path, OpenCaeOptions::default()).expect_err("exists").code(), "file/exists");
 
     // A support must constrain at least one degree of freedom.
     session.add_node("n1", 0.0, 0.0, None).expect("node");
-    assert_eq!(session.add_support("n1", false, false, false).expect_err("no freedom").code, "support/no-freedom");
+    assert_eq!(session.add_support("n1", false, false, false).expect_err("no freedom").code(), "support/no-freedom");
 
     // Two-dimensional documents reject a non-zero z.
-    assert_eq!(session.add_node("n2", 1.0, 0.0, Some(1.0)).expect_err("z in 2d").code, "document/dimension-mismatch");
+    assert_eq!(session.add_node("n2", 1.0, 0.0, Some(1.0)).expect_err("z in 2d").code(), "document/dimension-mismatch");
 
     // Unknown export formats keep the CLI contract.
-    assert_eq!("obj".parse::<ExportFormat>().expect_err("unknown format").code, "cli/unknown-format");
-    assert_eq!("step".parse::<ExportFormat>().expect_err("unsupported format").code, "capability/not-implemented");
+    assert_eq!("obj".parse::<ExportFormat>().expect_err("unknown format").code(), "cli/unknown-format");
+    assert_eq!("step".parse::<ExportFormat>().expect_err("unsupported format").code(), "capability/not-implemented");
 }
 
 #[test]
@@ -223,8 +223,8 @@ fn session_sets_and_clears_a_node_mass() {
     let stored = Model::load(&path).expect("reload").node("n2").expect("n2").mass;
     assert_close(stored, 0.25, 1e-12);
 
-    assert_eq!(session.set_node_mass("n2", -1.0).expect_err("negative").code, "node/invalid-mass");
-    assert_eq!(session.set_node_mass("missing", 1.0).expect_err("unknown").code, "node/unknown-id");
+    assert_eq!(session.set_node_mass("n2", -1.0).expect_err("negative").code(), "node/invalid-mass");
+    assert_eq!(session.set_node_mass("missing", 1.0).expect_err("unknown").code(), "node/unknown-id");
 
     session.set_node_mass("n2", 0.0).expect("clear mass");
     let stored = Model::load(&path).expect("reload").node("n2").expect("n2").mass;

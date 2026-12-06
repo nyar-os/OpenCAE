@@ -141,7 +141,7 @@ fn influence_line_validation_reports_stable_codes() {
     let right = reaction("n2", ReactionComponent::Fy);
 
     let error = solve_influence_line(&model, "b9", &right, InfluenceDirection::Y, 5).unwrap_err();
-    assert_eq!(error.code, "element/unknown-id");
+    assert_eq!(error.code(), "element/unknown-id");
 
     let mut truss = Model::new(Units::Millimeter);
     truss.set_material(None, E, 100.0);
@@ -151,14 +151,14 @@ fn influence_line_validation_reports_stable_codes() {
     truss.add_support("n1", true, true).expect("pin");
     truss.add_support("n2", false, true).expect("roller");
     let error = solve_influence_line(&truss, "e1", &right, InfluenceDirection::Y, 5).unwrap_err();
-    assert_eq!(error.code, "influence/track-not-beam");
+    assert_eq!(error.code(), "influence/track-not-beam");
 
     let error = solve_influence_line(&model, "b1", &right, InfluenceDirection::Y, 1).unwrap_err();
-    assert_eq!(error.code, "analysis/invalid-points");
+    assert_eq!(error.code(), "analysis/invalid-points");
 
     let error =
         solve_influence_line(&model, "b1", &section(1.5, SectionComponent::Moment), InfluenceDirection::Y, 5).unwrap_err();
-    assert_eq!(error.code, "influence/invalid-position");
+    assert_eq!(error.code(), "influence/invalid-position");
 
     let mut with_truss = simply_supported();
     with_truss.add_element_kind("e1", "n1", "n2", None, ElementKind::Truss, None, None).expect("truss");
@@ -170,27 +170,27 @@ fn influence_line_validation_reports_stable_codes() {
         5,
     )
     .unwrap_err();
-    assert_eq!(error.code, "influence/invalid-component");
+    assert_eq!(error.code(), "influence/invalid-component");
 
     let mut loaded = simply_supported();
     loaded.add_load("n2", None, Some(-10.0)).expect("load");
     let error = solve_influence_line(&loaded, "b1", &right, InfluenceDirection::Y, 5).unwrap_err();
-    assert_eq!(error.code, "influence/loads-present");
+    assert_eq!(error.code(), "influence/loads-present");
 
     let error =
         solve_influence_line(&model, "b1", &reaction("n9", ReactionComponent::Fy), InfluenceDirection::Y, 5).unwrap_err();
-    assert_eq!(error.code, "node/unknown-id");
+    assert_eq!(error.code(), "node/unknown-id");
 
     let mut free = simply_supported();
     free.add_node("n3", L / 2.0, 0.0).expect("n3");
     let error =
         solve_influence_line(&free, "b1", &reaction("n3", ReactionComponent::Fy), InfluenceDirection::Y, 5).unwrap_err();
-    assert_eq!(error.code, "result/no-reaction");
+    assert_eq!(error.code(), "result/no-reaction");
 
     let mut three_d = simply_supported();
     three_d.dimension = 3;
     let error = solve_influence_line(&three_d, "b1", &right, InfluenceDirection::Y, 5).unwrap_err();
-    assert_eq!(error.code, "capability/not-implemented");
+    assert_eq!(error.code(), "capability/not-implemented");
 }
 
 fn train(axles: &[f64], spacings: &[f64], quantity: InfluenceQuantity) -> InfluenceTrainRequest {
@@ -283,35 +283,35 @@ fn train_validation_reports_stable_codes() {
     let right = reaction("n2", ReactionComponent::Fy);
 
     let error = solve_influence_line_train(&model, &train(&[], &[], right.clone())).unwrap_err();
-    assert_eq!(error.code, "influence/empty-train");
+    assert_eq!(error.code(), "influence/empty-train");
 
     let error = solve_influence_line_train(&model, &train(&[10.0, 10.0], &[200.0, 200.0], right.clone())).unwrap_err();
-    assert_eq!(error.code, "influence/spacing-mismatch");
+    assert_eq!(error.code(), "influence/spacing-mismatch");
 
     let error = solve_influence_line_train(&model, &train(&[10.0, 10.0], &[-200.0], right.clone())).unwrap_err();
-    assert_eq!(error.code, "influence/negative-spacing");
+    assert_eq!(error.code(), "influence/negative-spacing");
 
     let error = solve_influence_line_train(&model, &train(&[f64::NAN], &[], right.clone())).unwrap_err();
-    assert_eq!(error.code, "influence/invalid-axle-load");
+    assert_eq!(error.code(), "influence/invalid-axle-load");
 
     let mut coarse = train(&[10.0], &[], right.clone());
     coarse.step = 0.0;
     let error = solve_influence_line_train(&model, &coarse).unwrap_err();
-    assert_eq!(error.code, "influence/invalid-step");
+    assert_eq!(error.code(), "influence/invalid-step");
 
     coarse.step = 2.0;
     let error = solve_influence_line_train(&model, &coarse).unwrap_err();
-    assert_eq!(error.code, "influence/invalid-step");
+    assert_eq!(error.code(), "influence/invalid-step");
 
     let mut missing = train(&[10.0], &[], right.clone());
     missing.track = "b9".to_string();
     let error = solve_influence_line_train(&model, &missing).unwrap_err();
-    assert_eq!(error.code, "element/unknown-id");
+    assert_eq!(error.code(), "element/unknown-id");
 
     let mut loaded = simply_supported();
     loaded.add_load("n2", None, Some(-10.0)).expect("load");
     let error = solve_influence_line_train(&loaded, &train(&[10.0], &[], right)).unwrap_err();
-    assert_eq!(error.code, "influence/loads-present");
+    assert_eq!(error.code(), "influence/loads-present");
 }
 
 #[test]

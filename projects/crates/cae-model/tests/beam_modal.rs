@@ -264,7 +264,7 @@ fn internal_force_sampling_reports_constant_truss_axial_force() {
 fn internal_force_sampling_requires_at_least_two_stations() {
     let model = cantilever_tip_load();
     let error = solve_internal_forces(&model, 1).expect_err("one station must be rejected");
-    assert_eq!(error.code, "analysis/invalid-stations");
+    assert_eq!(error.code(), "analysis/invalid-stations");
 }
 
 #[test]
@@ -476,7 +476,7 @@ fn beam_in_three_dimensions_is_rejected() {
     model.add_node_3d("n2", 1000.0, 0.0, 0.0).expect("n2");
     let error =
         model.add_element_kind("e1", "n1", "n2", None, ElementKind::Beam, Some(I), None).expect_err("3D beam must be rejected");
-    assert_eq!(error.code, "capability/not-implemented");
+    assert_eq!(error.code(), "capability/not-implemented");
     assert_eq!(error.exit_code(), 2);
 }
 
@@ -488,18 +488,18 @@ fn distributed_load_on_truss_is_rejected() {
     let error = model
         .add_element_kind("e1", "n1", "n2", None, ElementKind::Truss, None, Some(-1.0))
         .expect_err("truss distributed load must be rejected");
-    assert_eq!(error.code, "element/distributed-load-requires-beam");
+    assert_eq!(error.code(), "element/distributed-load-requires-beam");
     let error = model
         .add_element_with_loads("e1", "n1", "n2", None, ElementKind::Truss, None, None, Some(-1.0))
         .expect_err("truss tapered load must be rejected");
-    assert_eq!(error.code, "element/distributed-load-requires-beam");
+    assert_eq!(error.code(), "element/distributed-load-requires-beam");
 }
 
 #[test]
 fn modal_requires_positive_density() {
     let model = beam_model(2);
     let error = solve_modal(&model, 1).expect_err("density zero must be rejected");
-    assert_eq!(error.code, "material/invalid-density");
+    assert_eq!(error.code(), "material/invalid-density");
 }
 
 #[test]
@@ -541,15 +541,15 @@ fn node_mass_rejects_invalid_values_and_unknown_nodes() {
     let mut model = beam_model(2);
 
     let error = model.set_node_mass("n2", -1.0).expect_err("negative mass must be rejected");
-    assert_eq!(error.code, "node/invalid-mass");
+    assert_eq!(error.code(), "node/invalid-mass");
     let error = model.set_node_mass("n2", f64::NAN).expect_err("NaN mass must be rejected");
-    assert_eq!(error.code, "node/invalid-mass");
+    assert_eq!(error.code(), "node/invalid-mass");
     let error = model.set_node_mass("n2", f64::INFINITY).expect_err("infinite mass must be rejected");
-    assert_eq!(error.code, "node/invalid-mass");
+    assert_eq!(error.code(), "node/invalid-mass");
     assert_eq!(model.node("n2").expect("n2").mass, 0.0);
 
     let error = model.set_node_mass("missing", 1.0).expect_err("unknown node must be rejected");
-    assert_eq!(error.code, "node/unknown-id");
+    assert_eq!(error.code(), "node/unknown-id");
 }
 
 #[test]

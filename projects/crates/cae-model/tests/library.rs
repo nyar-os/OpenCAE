@@ -162,7 +162,7 @@ fn invalid_channel_geometry_is_rejected() {
         Section::channel(200.0, f64::INFINITY, 10.0, 6.0),
     ] {
         let error = section.expect_err("invalid section");
-        assert_eq!(error.code, "material/invalid-section");
+        assert_eq!(error.code(), "material/invalid-section");
     }
 }
 
@@ -198,7 +198,7 @@ fn invalid_box_and_tube_geometry_is_rejected() {
         Section::tube(100.0, 0.0),
     ] {
         let error = section.expect_err("invalid section");
-        assert_eq!(error.code, "material/invalid-section");
+        assert_eq!(error.code(), "material/invalid-section");
     }
 }
 
@@ -216,7 +216,7 @@ fn material_presets_convert_between_unit_systems() {
     assert!(concrete.allowable_stress(Units::Millimeter).is_none());
 
     let error = material_preset("unobtainium").expect_err("unknown preset");
-    assert_eq!(error.code, "material/unknown-preset");
+    assert_eq!(error.code(), "material/unknown-preset");
 }
 
 #[test]
@@ -265,7 +265,7 @@ fn section_report_serialises_camel_case_and_labels_the_units() {
 #[test]
 fn section_report_rejects_invalid_geometry() {
     let error = section_report(Section::Rectangle { width: 0.0, height: 20.0 }, Units::Millimeter).expect_err("invalid width");
-    assert_eq!(error.code, "material/invalid-section");
+    assert_eq!(error.code(), "material/invalid-section");
 }
 
 #[test]
@@ -343,23 +343,23 @@ fn polygon_section_report_serialises_camel_case() {
 #[test]
 fn polygon_section_rejects_invalid_vertex_lists() {
     let error = polygon_section_report(&[(0.0, 0.0), (100.0, 0.0)], Units::Millimeter).expect_err("two vertices");
-    assert_eq!(error.code, "section/polygon-too-few-vertices");
+    assert_eq!(error.code(), "section/polygon-too-few-vertices");
 
     let collinear = [(0.0, 0.0), (50.0, 0.0), (100.0, 0.0)];
     let error = polygon_section_report(&collinear, Units::Millimeter).expect_err("collinear");
-    assert_eq!(error.code, "section/polygon-degenerate");
+    assert_eq!(error.code(), "section/polygon-degenerate");
 
     let crossed = [(0.0, 0.0), (100.0, 100.0), (0.0, 100.0), (100.0, 0.0)];
     let error = polygon_section_report(&crossed, Units::Millimeter).expect_err("self-intersection");
-    assert_eq!(error.code, "section/polygon-self-intersecting");
+    assert_eq!(error.code(), "section/polygon-self-intersecting");
 
     let repeated = [(10.0, 10.0), (10.0, 10.0), (10.0, 10.0)];
     let error = polygon_section_report(&repeated, Units::Millimeter).expect_err("no distinct vertices");
-    assert_eq!(error.code, "section/polygon-degenerate");
+    assert_eq!(error.code(), "section/polygon-degenerate");
 
     let non_finite = [(0.0, 0.0), (f64::NAN, 0.0), (0.0, 10.0)];
     let error = polygon_section_report(&non_finite, Units::Millimeter).expect_err("non-finite");
-    assert_eq!(error.code, "section/invalid-polygon");
+    assert_eq!(error.code(), "section/invalid-polygon");
 }
 
 fn cantilever_with_section() -> Model {
@@ -430,11 +430,11 @@ fn session_applies_a_preset_and_round_trips_the_section() {
 #[test]
 fn invalid_sections_and_allowable_stress_are_rejected() {
     let error = Section::rectangle(0.0, 20.0).expect_err("zero width");
-    assert_eq!(error.code, "material/invalid-section");
+    assert_eq!(error.code(), "material/invalid-section");
     let error = Section::circle(f64::NAN).expect_err("non-finite diameter");
-    assert_eq!(error.code, "material/invalid-section");
+    assert_eq!(error.code(), "material/invalid-section");
     let error = Section::i_section(20.0, 100.0, 10.0, 6.0).expect_err("impossible flange");
-    assert_eq!(error.code, "material/invalid-section");
+    assert_eq!(error.code(), "material/invalid-section");
 
     let mut model = Model::new(Units::Millimeter);
     model.add_node("n1", 0.0, 0.0).expect("n1");
@@ -453,18 +453,18 @@ fn invalid_sections_and_allowable_stress_are_rejected() {
             section: None,
         })
         .expect_err("negative allowable stress");
-    assert_eq!(error.code, "material/invalid-allowable-stress");
+    assert_eq!(error.code(), "material/invalid-allowable-stress");
 
     let error = model
         .add_element_kind("b1", "n1", "n2", None, ElementKind::Beam, None, None)
         .expect_err("beam needs inertia or a section");
-    assert_eq!(error.code, "element/invalid-inertia");
+    assert_eq!(error.code(), "element/invalid-inertia");
 
     let mut with_section = cantilever_with_section();
     let error = with_section
         .add_element_kind("b2", "n1", "n2", None, ElementKind::Beam, Some(-1.0), None)
         .expect_err("an explicit negative inertia is always invalid");
-    assert_eq!(error.code, "element/invalid-inertia");
+    assert_eq!(error.code(), "element/invalid-inertia");
 }
 
 #[test]
@@ -596,7 +596,7 @@ fn standard_sections_reject_invalid_dimensions() {
         i_standard_section_report(200.0, f64::INFINITY, 6.0, 10.0, Units::Millimeter),
     ] {
         let error = result.expect_err("invalid i-section dimensions");
-        assert_eq!(error.code, "section/invalid-dimensions");
+        assert_eq!(error.code(), "section/invalid-dimensions");
     }
 
     for result in [
@@ -606,7 +606,7 @@ fn standard_sections_reject_invalid_dimensions() {
         tube_standard_section_report(200.0, 100.0, f64::NAN, Units::Millimeter),
     ] {
         let error = result.expect_err("invalid rectangular tube dimensions");
-        assert_eq!(error.code, "section/invalid-dimensions");
+        assert_eq!(error.code(), "section/invalid-dimensions");
     }
 
     for result in [
@@ -616,7 +616,7 @@ fn standard_sections_reject_invalid_dimensions() {
         channel_standard_section_report(200.0, 80.0, f64::NAN, 10.0, Units::Millimeter),
     ] {
         let error = result.expect_err("invalid channel dimensions");
-        assert_eq!(error.code, "section/invalid-dimensions");
+        assert_eq!(error.code(), "section/invalid-dimensions");
     }
 }
 
@@ -745,7 +745,7 @@ fn angle_and_t_sections_reject_invalid_dimensions() {
         angle_section_report(150.0, f64::INFINITY, 10.0, Units::Millimeter),
     ] {
         let error = result.expect_err("invalid angle dimensions");
-        assert_eq!(error.code, "section/invalid-dimensions");
+        assert_eq!(error.code(), "section/invalid-dimensions");
     }
 
     for result in [
@@ -758,7 +758,7 @@ fn angle_and_t_sections_reject_invalid_dimensions() {
         t_section_report(100.0, f64::INFINITY, 6.0, 10.0, Units::Millimeter),
     ] {
         let error = result.expect_err("invalid t-section dimensions");
-        assert_eq!(error.code, "section/invalid-dimensions");
+        assert_eq!(error.code(), "section/invalid-dimensions");
     }
 }
 
@@ -827,7 +827,7 @@ fn ellipse_section_rejects_invalid_dimensions() {
         ellipse_section_report(100.0, f64::INFINITY, Units::Millimeter),
     ] {
         let error = result.expect_err("invalid ellipse dimensions");
-        assert_eq!(error.code, "section/invalid-dimensions");
+        assert_eq!(error.code(), "section/invalid-dimensions");
     }
 }
 
@@ -974,7 +974,7 @@ fn z_section_rejects_invalid_dimensions() {
         z_section_report(200.0, f64::INFINITY, 10.0, Units::Millimeter),
     ] {
         let error = result.expect_err("invalid z-section dimensions");
-        assert_eq!(error.code, "section/invalid-dimensions");
+        assert_eq!(error.code(), "section/invalid-dimensions");
     }
 }
 
@@ -1028,7 +1028,7 @@ fn triangle_section_rejects_invalid_dimensions() {
         triangle_section_report(f64::INFINITY, Units::Millimeter),
     ] {
         let error = result.expect_err("invalid triangle dimensions");
-        assert_eq!(error.code, "section/invalid-dimensions");
+        assert_eq!(error.code(), "section/invalid-dimensions");
     }
 }
 
@@ -1142,7 +1142,7 @@ fn principal_section_rejects_invalid_second_moments() {
         principal_section_report(100.0, 50.0, f64::NEG_INFINITY, Units::Millimeter),
     ] {
         let error = result.expect_err("invalid second moments");
-        assert_eq!(error.code, "section/invalid-second-moments");
+        assert_eq!(error.code(), "section/invalid-second-moments");
     }
 }
 

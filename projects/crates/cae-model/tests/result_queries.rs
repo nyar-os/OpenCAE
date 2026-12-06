@@ -80,7 +80,7 @@ fn node_reaction_query_returns_the_support_reaction() {
     assert_close(second.fx, 0.0, 1e-12);
 
     let error = session.node_reaction("missing").expect_err("no reaction");
-    assert_eq!(error.code, "result/no-reaction");
+    assert_eq!(error.code(), "result/no-reaction");
 }
 
 #[test]
@@ -89,7 +89,7 @@ fn unknown_identifiers_report_stable_codes() {
     let path = directory.join("model.ocae");
     let session = session_with_bar(&path);
 
-    assert_eq!(session.node_displacement("missing").expect_err("unknown node").code, "result/unknown-node");
-    assert_eq!(session.element_result("missing").expect_err("unknown element").code, "result/unknown-element");
-    assert_eq!(session.node_reaction("missing").expect_err("unknown reaction").code, "result/no-reaction");
+    assert_eq!(session.node_displacement("missing").expect_err("unknown node").code(), "result/unknown-node");
+    assert_eq!(session.element_result("missing").expect_err("unknown element").code(), "result/unknown-element");
+    assert_eq!(session.node_reaction("missing").expect_err("unknown reaction").code(), "result/no-reaction");
 }

@@ -116,28 +116,28 @@ fn adiabatic_node_reaches_the_fixed_temperature() {
 #[test]
 fn heat_analysis_reports_stable_error_codes() {
     let mut no_fixed = bar(1.0, None, None);
-    assert_eq!(solve_heat(&no_fixed).expect_err("no fixed temperature").code, "heat/no-fixed-temperature");
+    assert_eq!(solve_heat(&no_fixed).expect_err("no fixed temperature").code(), "heat/no-fixed-temperature");
 
     let missing = bar(1.0, Some(100.0), Some(0.0));
     let mut no_conductivity = missing.clone();
     no_conductivity.material.conductivity = None;
-    assert_eq!(solve_heat(&no_conductivity).expect_err("missing conductivity").code, "material/invalid-conductivity");
+    assert_eq!(solve_heat(&no_conductivity).expect_err("missing conductivity").code(), "material/invalid-conductivity");
 
     let mut zero_conductivity = missing.clone();
     zero_conductivity.material.conductivity = Some(0.0);
-    assert_eq!(solve_heat(&zero_conductivity).expect_err("zero conductivity").code, "material/invalid-conductivity");
+    assert_eq!(solve_heat(&zero_conductivity).expect_err("zero conductivity").code(), "material/invalid-conductivity");
 
     let mut invalid_heat = bar(1.0, Some(100.0), None);
     invalid_heat.nodes[1].heat = f64::NAN;
-    assert_eq!(solve_heat(&invalid_heat).expect_err("non-finite heat").code, "load/invalid-heat");
+    assert_eq!(solve_heat(&invalid_heat).expect_err("non-finite heat").code(), "load/invalid-heat");
 
     let mut no_nodes = model();
-    assert_eq!(solve_heat(&no_nodes).expect_err("no nodes").code, "model/no-nodes");
+    assert_eq!(solve_heat(&no_nodes).expect_err("no nodes").code(), "model/no-nodes");
     no_nodes.add_node("n1", 0.0, 0.0).expect("n1");
     no_nodes.add_node("n2", 1.0, 0.0).expect("n2");
-    assert_eq!(solve_heat(&no_nodes).expect_err("no elements").code, "model/no-elements");
+    assert_eq!(solve_heat(&no_nodes).expect_err("no elements").code(), "model/no-elements");
     no_fixed.nodes.clear();
-    assert_eq!(solve_heat(&no_fixed).expect_err("no nodes after clear").code, "model/no-nodes");
+    assert_eq!(solve_heat(&no_fixed).expect_err("no nodes after clear").code(), "model/no-nodes");
 }
 
 #[test]

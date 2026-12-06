@@ -131,7 +131,7 @@ fn truss_nodes_report_the_axial_stress_without_utilisation() {
 fn nodal_stress_requires_at_least_two_stations() {
     let model = cantilever(Section::rectangle(10.0, 20.0).expect("section"));
     let error = solve_nodal_stress(&model, 1).expect_err("one station");
-    assert_eq!(error.code, "analysis/invalid-stations");
+    assert_eq!(error.code(), "analysis/invalid-stations");
 }
 
 #[test]

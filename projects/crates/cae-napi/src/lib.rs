@@ -26,7 +26,7 @@ use serde_json::Value;
 use wae::{CallContext, Error, JsValue, Result, function, register_module};
 
 fn argument_error(message: &str) -> Error {
-    Error::new(format!("session/argument-invalid: {message}"))
+    fail(CaeError::session_argument_invalid_reason(message))
 }
 
 fn argument(ctx: &CallContext, index: usize) -> Result<JsValue> {
@@ -115,11 +115,12 @@ fn options_from(value: Option<&Value>) -> Result<OpenCaeOptions> {
 }
 
 fn fail(error: CaeError) -> Error {
-    Error::new(format!("{}: {}", error.code, error.message))
+    Error::new(error.to_string())
 }
 
 fn respond<T: Serialize>(ctx: &CallContext, value: &T) -> Result<JsValue> {
-    let text = serde_json::to_string(value).map_err(|error| Error::new(format!("document/serialize: {error}")))?;
+    let text =
+        serde_json::to_string(value).map_err(|error| fail(CaeError::document_serialize_napi_response(error.to_string())))?;
     ctx.env().string(&text)
 }
 
@@ -373,10 +374,7 @@ fn element_add(ctx: CallContext) -> Result<JsValue> {
         let span = match (distributed_load_from, distributed_load_to) {
             (Some(start), Some(end)) => Some((start, end)),
             _ => {
-                return Err(fail(CaeError::new(
-                    "element/invalid-load-span",
-                    "`distributedLoadFrom` and `distributedLoadTo` must be supplied together",
-                )));
+                return Err(fail(CaeError::element_invalid_load_span_binding_pair()));
             }
         };
         session.set_element_load_span(&id, span).map_err(fail)?;
@@ -1117,7 +1115,7 @@ fn combination_remove(ctx: CallContext) -> Result<JsValue> {
     session.open(Path::new(&path)).map_err(fail)?;
     let removed = session.remove_combination(&name).map_err(fail)?;
     if !removed {
-        return Err(Error::new(format!("combination/unknown-name: no load combination named `{name}` exists")));
+        return Err(fail(CaeError::combination_unknown_name_napi(name)));
     }
     let summary = session.summary().map_err(fail)?;
     respond(&ctx, &summary)

@@ -66,7 +66,7 @@ pub struct AbaqusImport {
 /// Reads `path` as an Abaqus `.inp` file using `units` and returns the model.
 pub fn import_abaqus_file(path: &Path, units: Units) -> Result<AbaqusImport, CaeError> {
     let text = std::fs::read_to_string(path)
-        .map_err(|error| CaeError::new("io/read", format!("cannot read `{}`: {error}", path.display())))?;
+        .map_err(|error| CaeError::io_read(format!("{}", path.display()), format!("{}", error)))?;
     import_abaqus(&text, units)
 }
 
@@ -78,18 +78,13 @@ pub fn import_abaqus(text: &str, units: Units) -> Result<AbaqusImport, CaeError>
     let blocks = tokenize(text)?;
     if let Some(block) = blocks.iter().find(|block| block.keyword == "include") {
         let file = param(block, "input").unwrap_or("?");
-        return Err(CaeError::new(
-            "import/abaqus-unsupported-include",
-            format!("line {}: `*Include` is not supported (requested `{file}`); inline the included file", block.line),
-        ));
+        return Err(CaeError::import_abaqus_unsupported_include(format!("{}", block.line), file.to_string()));
     }
     let (nodes, dimension) = collect_nodes(&blocks)?;
 
     let mut model = Model::new_with_dimension(units, dimension);
     for node in &nodes {
-        model
-            .add_node_3d(&node.id, node.x, node.y, node.z)
-            .map_err(|error| CaeError::new(error.code, format!("line {}: {}", node.line, error.message)))?;
+        model.add_node_3d(&node.id, node.x, node.y, node.z).map_err(|error| CaeError::abaqus_line(node.line, error))?;
     }
     let node_ids: HashSet<String> = nodes.iter().map(|node| node.id.clone()).collect();
 
@@ -157,10 +152,7 @@ pub fn import_abaqus(text: &str, units: Units) -> Result<AbaqusImport, CaeError>
             }
             "include" => {
                 let file = param(block, "input").unwrap_or("?");
-                return Err(CaeError::new(
-                    "import/abaqus-unsupported-include",
-                    format!("line {}: `*Include` is not supported (requested `{file}`); inline the included file", block.line),
-                ));
+                return Err(CaeError::import_abaqus_unsupported_include(format!("{}", block.line), file.to_string()));
             }
             _ => {
                 losses.push(
@@ -231,12 +223,9 @@ pub fn import_abaqus(text: &str, units: Units) -> Result<AbaqusImport, CaeError>
             }
             ElementKind::Beam => {
                 if model.dimension != 2 {
-                    return Err(CaeError::new(
-                        "import/abaqus-unsupported-beam",
-                        format!(
-                            "line {}: beam element `{}` cannot be represented in a three-dimensional document; B31 is two-dimensional only",
-                            element.line, element.id
-                        ),
+                    return Err(CaeError::import_abaqus_unsupported_beam_beam_represented_three_dimensional(
+                        format!("{}", element.line),
+                        element.id.to_string(),
                     ));
                 }
                 let Some(section) = section.filter(|section| section.kind == SectionKind::Beam && section.inertia.is_some())
@@ -246,21 +235,18 @@ pub fn import_abaqus(text: &str, units: Units) -> Result<AbaqusImport, CaeError>
                 (section.area.expect("checked above"), Some(section.inertia.expect("checked above")))
             }
             ElementKind::Beam3D => {
-                return Err(CaeError::new(
-                    "import/abaqus-unsupported-beam",
-                    format!("line {}: beam3d members are not produced by the Abaqus importer", element.line),
-                ));
+                return Err(CaeError::import_abaqus_unsupported_beam_beam3d_members_produced_abaqus(format!(
+                    "{}",
+                    element.line
+                )));
             }
         };
         let youngs_modulus = match section.and_then(|section| section.material.as_deref()) {
             Some(name) => *material_e.get(name).ok_or_else(|| {
-                CaeError::new(
-                    "import/abaqus-unknown-material",
-                    format!(
-                        "line {}: section `{}` references material `{name}` without `*Elastic` data",
-                        section.expect("section exists").line,
-                        section.expect("section exists").elset.as_deref().unwrap_or("<default>")
-                    ),
+                CaeError::import_abaqus_unknown_material(
+                    format!("{}", section.expect("section exists").line),
+                    section.expect("section exists").elset.as_deref().unwrap_or("<default>").to_string(),
+                    name.to_string(),
                 )
             })?,
             None => model.material.youngs_modulus,
@@ -275,7 +261,7 @@ pub fn import_abaqus(text: &str, units: Units) -> Result<AbaqusImport, CaeError>
         };
         model
             .add_element_with_loads(&element.id, &element.from, &element.to, material, element.kind, inertia, None, None)
-            .map_err(|error| CaeError::new(error.code, format!("line {}: {}", element.line, error.message)))?;
+            .map_err(|error| CaeError::abaqus_line(element.line, error))?;
         if element.kind == ElementKind::Beam {
             beam_nodes.insert(element.from.clone());
             beam_nodes.insert(element.to.clone());
@@ -291,10 +277,7 @@ pub fn import_abaqus(text: &str, units: Units) -> Result<AbaqusImport, CaeError>
             vec![dload.target.clone()]
         }
         else {
-            return Err(CaeError::new(
-                "import/abaqus-unknown-element",
-                format!("line {}: `*Dload` references unknown element or elset `{}`", dload.line, dload.target),
-            ));
+            return Err(CaeError::import_abaqus_unknown_element(format!("{}", dload.line), dload.target.to_string()));
         };
         let mut matched = false;
         for id in targets {
@@ -310,7 +293,7 @@ pub fn import_abaqus(text: &str, units: Units) -> Result<AbaqusImport, CaeError>
                             &id,
                             &ElementUpdate { distributed_load: Some(dload.magnitude), ..ElementUpdate::default() },
                         )
-                        .map_err(|error| CaeError::new(error.code, format!("line {}: {}", dload.line, error.message)))?;
+                        .map_err(|error| CaeError::abaqus_line(dload.line, error))?;
                 }
                 ElementKind::Truss => losses.push(
                     "import/abaqus-unsupported-load",
@@ -380,7 +363,7 @@ pub fn import_abaqus(text: &str, units: Units) -> Result<AbaqusImport, CaeError>
                 ),
                 None => model.add_support_full(&node, dx, dy, dz, rz),
             };
-            result.map_err(|error| CaeError::new(error.code, format!("line {}: {}", boundary.line, error.message)))?;
+            result.map_err(|error| CaeError::abaqus_line(boundary.line, error))?;
         }
     }
 
@@ -420,9 +403,7 @@ pub fn import_abaqus(text: &str, units: Units) -> Result<AbaqusImport, CaeError>
                     continue;
                 }
             };
-            model
-                .add_load_full(&node, fx, fy, fz, mz)
-                .map_err(|error| CaeError::new(error.code, format!("line {}: {}", cload.line, error.message)))?;
+            model.add_load_full(&node, fx, fy, fz, mz).map_err(|error| CaeError::abaqus_line(cload.line, error))?;
         }
     }
 
@@ -587,10 +568,7 @@ fn collect_nodes(blocks: &[Block]) -> Result<(Vec<RawNode>, u32), CaeError> {
                 return Err(malformed(*line, "a `*Node` line has an empty id"));
             }
             if !seen.insert(id.clone()) {
-                return Err(CaeError::new(
-                    "import/abaqus-duplicate-node",
-                    format!("line {line}: node `{id}` is defined more than once"),
-                ));
+                return Err(CaeError::import_abaqus_duplicate_node(format!("{}", line), id.to_string()));
             }
             let x = number(*line, fields[1], "the node x coordinate")?;
             let y = number(*line, fields[2], "the node y coordinate")?;
@@ -602,7 +580,7 @@ fn collect_nodes(blocks: &[Block]) -> Result<(Vec<RawNode>, u32), CaeError> {
         }
     }
     if nodes.is_empty() {
-        return Err(CaeError::new("import/abaqus-no-nodes", "the input contains no `*Node` data"));
+        return Err(CaeError::import_abaqus_no_nodes());
     }
     let dimension = if nodes.iter().any(|node| node.z != 0.0) { 3 } else { 2 };
     Ok((nodes, dimension))
@@ -679,13 +657,7 @@ fn read_elements(
     let kind = raw_type.to_ascii_uppercase();
     let solid = matches!(kind.as_str(), "C3D4" | "C3D8" | "C3D8R");
     if !solid && kind != "T3D2" && kind != "B31" {
-        return Err(CaeError::new(
-            "import/abaqus-unsupported-element-type",
-            format!(
-                "line {}: element type `{kind}` is not supported; supported types are C3D4, C3D8, C3D8R, T3D2 and B31",
-                block.line
-            ),
-        ));
+        return Err(CaeError::import_abaqus_unsupported_element_type(format!("{}", block.line), kind.to_string()));
     }
     let sets: Vec<String> = block
         .params
@@ -725,17 +697,15 @@ fn read_elements(
         let to = fields[2].to_string();
         for node in [&from, &to] {
             if !node_ids.contains(node) {
-                return Err(CaeError::new(
-                    "import/abaqus-unknown-node",
-                    format!("line {line}: element `{id}` references unknown node `{node}`"),
+                return Err(CaeError::import_abaqus_unknown_node_id_references_line_node(
+                    format!("{}", line),
+                    id.to_string(),
+                    node.to_string(),
                 ));
             }
         }
         if !element_ids.insert(id.clone()) {
-            return Err(CaeError::new(
-                "import/abaqus-duplicate-element",
-                format!("line {line}: element `{id}` is defined more than once"),
-            ));
+            return Err(CaeError::import_abaqus_duplicate_element(format!("{}", line), id.to_string()));
         }
         element_defs.push(ElementDef {
             id,
@@ -889,12 +859,9 @@ fn read_section(block: &Block, losses: &mut LossLog) -> Result<SectionDef, CaeEr
                     (std::f64::consts::PI * radius * radius, std::f64::consts::PI * radius.powi(4) / 4.0)
                 }
                 _ => {
-                    return Err(CaeError::new(
-                        "import/abaqus-unsupported-beam-section",
-                        format!(
-                            "line {}: beam section type `{section_type}` is not supported; use `RECT` or `CIRC`",
-                            block.line
-                        ),
+                    return Err(CaeError::import_abaqus_unsupported_beam_section(
+                        format!("{}", block.line),
+                        section_type.to_string(),
                     ));
                 }
             };
@@ -1023,16 +990,18 @@ fn resolve_target(
         vec![target.to_string()]
     }
     else {
-        return Err(CaeError::new(
-            "import/abaqus-unknown-node",
-            format!("line {line}: `*{keyword}` references unknown node or node set `{target}`"),
+        return Err(CaeError::import_abaqus_unknown_node_keyword_references_set_target(
+            format!("{}", line),
+            keyword.to_string(),
+            target.to_string(),
         ));
     };
     for id in &ids {
         if !node_ids.contains(id) {
-            return Err(CaeError::new(
-                "import/abaqus-unknown-node",
-                format!("line {line}: node set `{target}` contains unknown node `{id}`"),
+            return Err(CaeError::import_abaqus_unknown_node_contains_set_target_id(
+                format!("{}", line),
+                target.to_string(),
+                id.to_string(),
             ));
         }
     }
@@ -1040,10 +1009,7 @@ fn resolve_target(
 }
 
 fn element_without_section(element: &ElementDef, required: &str) -> CaeError {
-    CaeError::new(
-        "import/abaqus-element-without-section",
-        format!("line {}: element `{}` needs {required} that applies to it", element.line, element.id),
-    )
+    CaeError::import_abaqus_element_without_section(format!("{}", element.line), element.id.to_string(), required.to_string())
 }
 
 fn check_params(block: &Block, allowed: &[&str], losses: &mut LossLog) {
@@ -1084,5 +1050,5 @@ fn integer(line: usize, token: &str, what: &str) -> Result<i64, CaeError> {
 }
 
 fn malformed(line: usize, detail: impl AsRef<str>) -> CaeError {
-    CaeError::new("import/abaqus-malformed-line", format!("line {line}: {}", detail.as_ref()))
+    CaeError::import_abaqus_malformed_line(format!("{}", line), detail.as_ref().to_string())
 }

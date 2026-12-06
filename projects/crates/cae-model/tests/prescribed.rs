@@ -105,22 +105,22 @@ fn prescribed_displacements_reject_invalid_dimensions_and_unknown_nodes() {
     model.add_node("n2", L, 0.0).expect("n2");
 
     assert_eq!(
-        model.prescribe_displacement("n1", None, None, None, None).expect_err("no component").code,
+        model.prescribe_displacement("n1", None, None, None, None).expect_err("no component").code(),
         "support/no-freedom"
     );
     assert_eq!(
-        model.prescribe_displacement("missing", Some(0.1), None, None, None).expect_err("unknown node").code,
+        model.prescribe_displacement("missing", Some(0.1), None, None, None).expect_err("unknown node").code(),
         "support/unknown-node"
     );
     assert_eq!(
-        model.prescribe_displacement("n1", None, None, Some(0.1), None).expect_err("uz in 2d").code,
+        model.prescribe_displacement("n1", None, None, Some(0.1), None).expect_err("uz in 2d").code(),
         "document/dimension-mismatch"
     );
 
     let mut three_dimensional = Model::new_with_dimension(Units::Millimeter, 3);
     three_dimensional.add_node_3d("n1", 0.0, 0.0, 0.0).expect("n1");
     assert_eq!(
-        three_dimensional.prescribe_displacement("n1", None, None, None, Some(0.1)).expect_err("rz in 3d").code,
+        three_dimensional.prescribe_displacement("n1", None, None, None, Some(0.1)).expect_err("rz in 3d").code(),
         "document/dimension-mismatch"
     );
 }

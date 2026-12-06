@@ -110,10 +110,10 @@ fn beams_and_invalid_controls_are_rejected() {
     beam.add_node("n2", L, 0.0).expect("n2");
     beam.add_element_kind("e1", "n1", "n2", None, ElementKind::Beam, Some(1e6), None).expect("beam");
     beam.add_support_full("n1", true, true, false, true).expect("fixed");
-    assert_eq!(solve_nonlinear(&beam, 10, 30, 1e-10).expect_err("beam model").code, "capability/not-implemented");
+    assert_eq!(solve_nonlinear(&beam, 10, 30, 1e-10).expect_err("beam model").code(), "capability/not-implemented");
 
     let model = axial_bar();
-    assert_eq!(solve_nonlinear(&model, 0, 30, 1e-10).expect_err("no increments").code, "analysis/invalid-increments");
-    assert_eq!(solve_nonlinear(&model, 10, 0, 1e-10).expect_err("no iterations").code, "analysis/invalid-iterations");
-    assert_eq!(solve_nonlinear(&model, 10, 30, 0.0).expect_err("zero tolerance").code, "analysis/invalid-tolerance");
+    assert_eq!(solve_nonlinear(&model, 0, 30, 1e-10).expect_err("no increments").code(), "analysis/invalid-increments");
+    assert_eq!(solve_nonlinear(&model, 10, 0, 1e-10).expect_err("no iterations").code(), "analysis/invalid-iterations");
+    assert_eq!(solve_nonlinear(&model, 10, 30, 0.0).expect_err("zero tolerance").code(), "analysis/invalid-tolerance");
 }

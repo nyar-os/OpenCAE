@@ -98,15 +98,15 @@ fn horizontal_roller_direction_matches_a_global_y_support() {
 fn invalid_inclined_supports_are_rejected() {
     let mut model = Model::new(Units::Millimeter);
     model.add_node("n1", 0.0, 0.0).expect("n1");
-    assert_eq!(model.add_support_direction("n1", 0.0, 0.0).expect_err("zero vector").code, "support/invalid-direction");
+    assert_eq!(model.add_support_direction("n1", 0.0, 0.0).expect_err("zero vector").code(), "support/invalid-direction");
 
     let mut conflicting = Model::new(Units::Millimeter);
     conflicting.add_node("n1", 0.0, 0.0).expect("n1");
     conflicting.add_support("n1", true, false).expect("dx");
-    assert_eq!(conflicting.add_support_direction("n1", 0.0, 1.0).expect_err("dx conflict").code, "support/invalid-direction");
+    assert_eq!(conflicting.add_support_direction("n1", 0.0, 1.0).expect_err("dx conflict").code(), "support/invalid-direction");
 
     let mut three = Model::new(Units::Millimeter);
     three.dimension = 3;
     three.add_node("n1", 0.0, 0.0).expect("n1");
-    assert_eq!(three.add_support_direction("n1", 0.0, 1.0).expect_err("3D").code, "document/dimension-mismatch");
+    assert_eq!(three.add_support_direction("n1", 0.0, 1.0).expect_err("3D").code(), "document/dimension-mismatch");
 }

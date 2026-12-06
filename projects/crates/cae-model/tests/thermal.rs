@@ -117,7 +117,7 @@ fn temperature_without_alpha_is_rejected_and_reported() {
         issues.iter().any(|issue| issue.code == "material/missing-alpha" && issue.severity == Severity::Error),
         "issues: {issues:?}"
     );
-    assert_eq!(cae_model::solve(&model).expect_err("missing alpha").code, "material/missing-alpha");
+    assert_eq!(cae_model::solve(&model).expect_err("missing alpha").code(), "material/missing-alpha");
 
     let mut with_zero = bar(Some(0.0), ElementKind::Truss, None);
     with_zero.add_support("n1", true, true).expect("pin");
@@ -144,13 +144,13 @@ fn temperature_edits_reject_invalid_input_and_round_trip() {
     session.add_support("n2", false, true, false).expect("guide");
 
     let error = session.set_element_temperature("e1", Some(f64::NAN)).expect_err("non-finite");
-    assert_eq!(error.code, "element/invalid-temperature");
+    assert_eq!(error.code(), "element/invalid-temperature");
     let error = session.set_element_temperature("missing", Some(1.0)).expect_err("unknown element");
-    assert_eq!(error.code, "element/unknown-id");
+    assert_eq!(error.code(), "element/unknown-id");
 
     // The thermal element needs alpha before it can be solved.
     let out = directory.join("report.json");
-    assert_eq!(session.solve(Some(&out)).expect_err("missing alpha").code, "material/missing-alpha");
+    assert_eq!(session.solve(Some(&out)).expect_err("missing alpha").code(), "material/missing-alpha");
 
     let document = Material {
         name: "steel".to_string(),
@@ -270,11 +270,11 @@ fn gradient_without_alpha_or_section_is_rejected() {
     truss.add_node("n2", L, 0.0).expect("n2");
     truss.add_element("e1", "n1", "n2", None).expect("bar");
     assert_eq!(
-        truss.set_element_temperature_gradient("e1", Some(GRADIENT)).expect_err("truss").code,
+        truss.set_element_temperature_gradient("e1", Some(GRADIENT)).expect_err("truss").code(),
         "element/gradient-requires-beam"
     );
     assert_eq!(
-        truss.set_element_temperature_gradient("missing", Some(GRADIENT)).expect_err("unknown").code,
+        truss.set_element_temperature_gradient("missing", Some(GRADIENT)).expect_err("unknown").code(),
         "element/unknown-id"
     );
 
@@ -286,7 +286,7 @@ fn gradient_without_alpha_or_section_is_rejected() {
     no_alpha.add_element_kind("b1", "n1", "n2", None, ElementKind::Beam, Some(I), None).expect("beam");
     no_alpha.set_element_temperature_gradient("b1", Some(GRADIENT)).expect("gradient");
     no_alpha.add_support_full("n1", true, true, false, true).expect("fixed");
-    assert_eq!(solve(&no_alpha).expect_err("missing alpha").code, "material/missing-alpha");
+    assert_eq!(solve(&no_alpha).expect_err("missing alpha").code(), "material/missing-alpha");
 
     let mut no_section = Model::new(Units::Millimeter);
     no_section.set_material_data(gradient_material(Some(ALPHA), None)).expect("material");
@@ -295,7 +295,7 @@ fn gradient_without_alpha_or_section_is_rejected() {
     no_section.add_element_kind("b1", "n1", "n2", None, ElementKind::Beam, Some(I), None).expect("beam");
     no_section.set_element_temperature_gradient("b1", Some(GRADIENT)).expect("gradient");
     no_section.add_support_full("n1", true, true, false, true).expect("fixed");
-    assert_eq!(solve(&no_section).expect_err("missing section").code, "material/missing-section");
+    assert_eq!(solve(&no_section).expect_err("missing section").code(), "material/missing-section");
     assert!(
         no_section.validate().iter().any(|issue| issue.code == "material/missing-section" && issue.severity == Severity::Error)
     );

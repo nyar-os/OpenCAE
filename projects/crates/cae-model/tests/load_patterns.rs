@@ -176,11 +176,11 @@ fn remove_pattern_load_keeps_the_pattern() {
 fn pattern_edits_validate_like_plain_loads() {
     let mut model = bare_cantilever();
     let error = model.add_pattern_load("live", "ghost", Some(1.0), None, None, None).expect_err("unknown node");
-    assert_eq!(error.code, "load/unknown-node");
+    assert_eq!(error.code(), "load/unknown-node");
     let error = model.add_pattern_load("live", "n2", None, None, Some(1.0), None).expect_err("2D fz");
-    assert_eq!(error.code, "document/dimension-mismatch");
+    assert_eq!(error.code(), "document/dimension-mismatch");
     let error = model.add_pattern_load(" ", "n2", Some(1.0), None, None, None).expect_err("empty name");
-    assert_eq!(error.code, "pattern/invalid-name");
+    assert_eq!(error.code(), "pattern/invalid-name");
 }
 
 #[test]
@@ -198,7 +198,7 @@ fn validation_reports_pattern_errors() {
     let codes: Vec<String> = model.validate().into_iter().map(|issue| issue.code).collect();
     assert!(codes.iter().any(|code| code == "combination/unknown-pattern"), "codes: {codes:?}");
     let error = solve_combinations(&model, &model.combinations).expect_err("unknown pattern must stop the solve");
-    assert_eq!(error.code, "combination/unknown-pattern");
+    assert_eq!(error.code(), "combination/unknown-pattern");
 }
 
 #[test]
@@ -207,11 +207,11 @@ fn combination_rejects_invalid_pattern_factors() {
     let error = model
         .add_combination_with_patterns("bad", 1.0, 0.0, vec![PatternFactor { pattern: "x".to_string(), factor: f64::NAN }])
         .expect_err("non-finite factor");
-    assert_eq!(error.code, "combination/invalid-factor");
+    assert_eq!(error.code(), "combination/invalid-factor");
     let error = model
         .add_combination_with_patterns("bad", 1.0, 0.0, vec![PatternFactor { pattern: " ".to_string(), factor: 1.0 }])
         .expect_err("empty pattern name");
-    assert_eq!(error.code, "combination/invalid-name");
+    assert_eq!(error.code(), "combination/invalid-name");
     let error = model
         .add_combination_with_patterns(
             "bad",
@@ -223,7 +223,7 @@ fn combination_rejects_invalid_pattern_factors() {
             ],
         )
         .expect_err("duplicate pattern");
-    assert_eq!(error.code, "combination/duplicate-pattern");
+    assert_eq!(error.code(), "combination/duplicate-pattern");
 }
 
 #[test]
@@ -236,9 +236,9 @@ fn session_removes_patterns_with_stable_errors() {
     session.add_node("n2", L, 0.0, None).expect("n2");
     session.add_pattern_load("live", "n2", Some(1000.0), None, None, None).expect("live load");
     let error = session.remove_pattern("ghost").expect_err("missing pattern");
-    assert_eq!(error.code, "pattern/unknown-pattern");
+    assert_eq!(error.code(), "pattern/unknown-pattern");
     let error = session.remove_pattern_load("live", "n1").expect_err("missing entry");
-    assert_eq!(error.code, "load/unknown-load");
+    assert_eq!(error.code(), "load/unknown-load");
     session.remove_pattern_load("live", "n2").expect("remove entry");
     session.remove_pattern("live").expect("remove pattern");
     let reopened = Model::load(&path).expect("reload");

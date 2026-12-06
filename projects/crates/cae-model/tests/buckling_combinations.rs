@@ -93,11 +93,11 @@ fn zero_load_combination_has_no_buckling_mode_and_does_not_win_the_envelope() {
 #[test]
 fn buckling_combinations_reject_empty_input_and_zero_modes() {
     let model = pinned_pinned_column(5, -1000.0);
-    assert_eq!(solve_buckling_combinations(&model, &[], 1).expect_err("no combinations").code, "combination/none");
+    assert_eq!(solve_buckling_combinations(&model, &[], 1).expect_err("no combinations").code(), "combination/none");
     let mut with_combination = model.clone();
     with_combination.add_combination("P", 1.0, 0.0).expect("combination");
     assert_eq!(
-        solve_buckling_combinations(&with_combination, &with_combination.combinations, 0).expect_err("zero modes").code,
+        solve_buckling_combinations(&with_combination, &with_combination.combinations, 0).expect_err("zero modes").code(),
         "analysis/invalid-modes"
     );
 }

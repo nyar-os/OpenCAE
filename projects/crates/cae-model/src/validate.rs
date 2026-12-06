@@ -182,7 +182,7 @@ impl Model {
             Some(section) => match section.properties() {
                 Ok(properties) => Some(properties),
                 Err(error) => {
-                    report.push(check_error(&error.code, error.message));
+                    report.push(check_error(error.code(), error.message()));
                     None
                 }
             },

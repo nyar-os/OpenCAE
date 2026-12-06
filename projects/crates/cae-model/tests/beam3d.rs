@@ -283,7 +283,7 @@ fn unsupported_analyses_reject_beam3d_models() {
         solve_deflection(&model, 5).map(|_| ()),
     ] {
         let error = result.expect_err("beam3d analysis must be rejected");
-        assert_eq!(error.code, "capability/not-implemented", "{}", error.message);
+        assert_eq!(error.code(), "capability/not-implemented", "{}", error.message());
     }
 }
 
@@ -311,7 +311,7 @@ fn validation_and_construction_reject_bad_beam3d_documents() {
         planar
             .add_frame_element("b1", "n1", "n2", None, Some(I), None, Some(J), None, None, None, None, None, None)
             .expect_err("dimension")
-            .code,
+            .code(),
         "document/dimension-mismatch"
     );
 
@@ -323,7 +323,7 @@ fn validation_and_construction_reject_bad_beam3d_documents() {
         model
             .add_frame_element("b1", "n1", "n2", None, Some(I), None, None, None, None, None, None, None, None)
             .expect_err("torsion")
-            .code,
+            .code(),
         "element/invalid-torsion"
     );
 
@@ -349,7 +349,7 @@ fn validation_and_construction_reject_bad_beam3d_documents() {
                 None
             )
             .expect_err("orientation")
-            .code,
+            .code(),
         "element/invalid-orientation"
     );
 

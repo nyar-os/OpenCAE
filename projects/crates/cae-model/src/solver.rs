@@ -592,10 +592,7 @@ impl SpectrumCombination {
         match value {
             "srss" => Ok(Self::Srss),
             "cqc" => Ok(Self::Cqc),
-            other => Err(CaeError::new(
-                "spectrum/invalid-combination",
-                format!("unknown spectrum combination `{other}`; use `srss` or `cqc`"),
-            )),
+            other => Err(CaeError::spectrum_invalid_combination(other.to_string())),
         }
     }
 
@@ -1490,12 +1487,7 @@ struct Layout {
 
 impl Layout {
     fn dof(&self, slot: usize) -> Result<usize, CaeError> {
-        self.index.get(slot).copied().flatten().ok_or_else(|| {
-            CaeError::new(
-                "element/inactive-dof",
-                format!("degree-of-freedom slot {slot} does not exist in the active global system"),
-            )
-        })
+        self.index.get(slot).copied().flatten().ok_or_else(|| CaeError::element_inactive_dof(format!("{}", slot)))
     }
 }
 
@@ -1747,7 +1739,7 @@ fn apply_node_rotation(stiffness: &mut [f64], forces: &mut [f64], layout: &Layou
 /// `material/invalid` instead of a numerical failure.
 pub fn solve(model: &Model) -> Result<Solution, CaeError> {
     if let Some(issue) = model.validate().into_iter().find(|issue| issue.severity == Severity::Error) {
-        return Err(CaeError::new(issue.code, issue.message));
+        return Err(CaeError::from_issue(issue));
     }
     let system = assemble(model)?;
     solve_assembled(model, system)
@@ -1769,22 +1761,15 @@ fn solve_assembled(model: &Model, system: System) -> Result<Solution, CaeError> 
             }
         }
     }
-    let free_displacements = solve_dense(reduced, reduced_forces, free_count).map_err(|()| {
-        CaeError::new(
-            "model/mechanism",
-            "free stiffness matrix is singular (pivot near zero); the structure is under-constrained or contains a mechanism",
-        )
-    })?;
+    let free_displacements =
+        solve_dense(reduced, reduced_forces, free_count).map_err(|()| CaeError::model_mechanism_pivot_near_zero_stiffness())?;
 
     let mut displacement = system.prescribed.clone();
     for (index, &dof) in free.iter().enumerate() {
         displacement[dof] = free_displacements[index];
     }
     if displacement.iter().any(|value| !value.is_finite()) {
-        return Err(CaeError::new(
-            "model/mechanism",
-            "solution contains non-finite values; the structure is numerically singular",
-        ));
+        return Err(CaeError::model_mechanism_solution_non_finite_values());
     }
 
     let global_displacement = system.to_global_vector(&displacement);
@@ -1974,12 +1959,12 @@ fn solve_assembled(model: &Model, system: System) -> Result<Solution, CaeError> 
         .iter()
         .max_by(|left, right| left.magnitude.partial_cmp(&right.magnitude).unwrap_or(std::cmp::Ordering::Equal))
         .cloned()
-        .ok_or_else(|| CaeError::new("model/no-nodes", "the model requires at least 1 node"))?;
+        .ok_or_else(CaeError::model_no_nodes)?;
     let max_axial_force = elements
         .iter()
         .max_by(|left, right| left.axial_force.abs().partial_cmp(&right.axial_force.abs()).unwrap_or(std::cmp::Ordering::Equal))
         .map(|element| MaxAxialForce { element: element.id.clone(), axial_force: element.axial_force })
-        .ok_or_else(|| CaeError::new("model/no-elements", "the model requires at least 1 element"))?;
+        .ok_or_else(CaeError::model_no_elements)?;
     let max_moment = elements
         .iter()
         .max_by(|left, right| left.max_abs_moment.partial_cmp(&right.max_abs_moment).unwrap_or(std::cmp::Ordering::Equal))
@@ -2000,7 +1985,7 @@ fn solve_assembled(model: &Model, system: System) -> Result<Solution, CaeError> 
                 }
             },
         })
-        .ok_or_else(|| CaeError::new("model/no-elements", "the model requires at least 1 element"))?;
+        .ok_or_else(CaeError::model_no_elements)?;
 
     Ok(Solution {
         format: REPORT_FORMAT.to_string(),
@@ -2049,25 +2034,19 @@ fn solve_assembled(model: &Model, system: System) -> Result<Solution, CaeError> 
 /// or `heat/invalid-ambient` instead of approximating a solution.
 pub fn solve_heat(model: &Model) -> Result<HeatSolution, CaeError> {
     if model.nodes.is_empty() {
-        return Err(CaeError::new("model/no-nodes", "the model requires at least 1 node"));
+        return Err(CaeError::model_no_nodes());
     }
     if model.elements.is_empty() {
-        return Err(CaeError::new("model/no-elements", "the model requires at least 1 element"));
+        return Err(CaeError::model_no_elements());
     }
     let conductivity = match model.material.conductivity {
         Some(value) if positive_finite(value) => value,
         other => {
-            return Err(CaeError::new(
-                "material/invalid-conductivity",
-                format!("heat-conduction analysis requires a positive finite thermal conductivity (currently {other:?})"),
-            ));
+            return Err(CaeError::material_invalid_conductivity_heat_conduction_analysis_other(format!("{:?}", other)));
         }
     };
     if model.ambient_temperature.is_some_and(|value| !value.is_finite()) {
-        return Err(CaeError::new(
-            "heat/invalid-ambient",
-            format!("ambient temperature must be finite (currently {:?})", model.ambient_temperature),
-        ));
+        return Err(CaeError::heat_invalid_ambient_reason2(format!("{:?}", model.ambient_temperature)));
     }
     let ambient = model.ambient_temperature;
     let size = model.nodes.len();
@@ -2077,60 +2056,42 @@ pub fn solve_heat(model: &Model) -> Result<HeatSolution, CaeError> {
     let mut temperatures = vec![0.0; size];
     for (position, node) in model.nodes.iter().enumerate() {
         if !node.heat.is_finite() {
-            return Err(CaeError::new(
-                "load/invalid-heat",
-                format!("heat flow of node `{}` must be finite (currently {})", node.id, node.heat),
-            ));
+            return Err(CaeError::load_invalid_heat_heat_flow_node_finite(node.id.to_string(), format!("{}", node.heat)));
         }
         if let Some(value) = node.temperature {
             if !value.is_finite() {
-                return Err(CaeError::new(
-                    "node/invalid-temperature",
-                    format!("fixed temperature of node `{}` must be finite", node.id),
-                ));
+                return Err(CaeError::node_invalid_temperature_fixed_temperature_node_finite(node.id.to_string()));
             }
             fixed[position] = true;
             temperatures[position] = value;
         }
     }
     if !fixed.iter().any(|value| *value) {
-        return Err(CaeError::new(
-            "heat/no-fixed-temperature",
-            "steady-state heat conduction requires at least one node with a fixed temperature",
-        ));
+        return Err(CaeError::heat_no_fixed_temperature_steady_state_node_heat());
     }
 
     let mut stiffness = vec![0.0; size * size];
     let mut forces: Vec<f64> = model.nodes.iter().map(|node| node.heat).collect();
     let mut conductors = Vec::with_capacity(model.elements.len());
     for element in &model.elements {
-        let from = *index.get(element.from.as_str()).ok_or_else(|| {
-            CaeError::new(
-                "element/unknown-node",
-                format!("element `{}` references unknown node `{}`", element.id, element.from),
-            )
-        })?;
-        let to = *index.get(element.to.as_str()).ok_or_else(|| {
-            CaeError::new("element/unknown-node", format!("element `{}` references unknown node `{}`", element.id, element.to))
-        })?;
+        let from = *index
+            .get(element.from.as_str())
+            .ok_or_else(|| CaeError::element_unknown_node_references_node(element.id.to_string(), element.from.to_string()))?;
+        let to = *index
+            .get(element.to.as_str())
+            .ok_or_else(|| CaeError::element_unknown_node_references_node(element.id.to_string(), element.to.to_string()))?;
         if from == to {
-            return Err(CaeError::new(
-                "element/degenerate",
-                format!("element `{}` must not have identical start and end nodes", element.id),
-            ));
+            return Err(CaeError::element_degenerate_identical_start_end_nodes(element.id.to_string()));
         }
         let start = &model.nodes[from];
         let end = &model.nodes[to];
         let length = ((end.x - start.x).powi(2) + (end.y - start.y).powi(2) + (end.z - start.z).powi(2)).sqrt();
         if !positive_finite(length) {
-            return Err(CaeError::new("element/zero-length", format!("element `{}` has zero length", element.id)));
+            return Err(CaeError::element_zero_length_zero_length(element.id.to_string()));
         }
         let area = element.material.as_ref().and_then(|material| material.area).unwrap_or(model.material.area);
         if !positive_finite(area) {
-            return Err(CaeError::new(
-                "material/invalid",
-                format!("cross-sectional area of element `{}` must be positive and finite (currently {area})", element.id),
-            ));
+            return Err(CaeError::material_invalid_cross_sectional_area_finite(element.id.to_string(), format!("{}", area)));
         }
         let conductance = conductivity * area / length;
         stiffness[from * size + from] += conductance;
@@ -2141,29 +2102,19 @@ pub fn solve_heat(model: &Model) -> Result<HeatSolution, CaeError> {
             None => None,
             Some(coefficient) => {
                 if !positive_finite(coefficient) {
-                    return Err(CaeError::new(
-                        "heat/invalid-convection",
-                        format!(
-                            "convection coefficient of element `{}` must be positive and finite (currently {coefficient})",
-                            element.id
-                        ),
+                    return Err(CaeError::heat_invalid_convection_convection_coefficient_positive_finite(
+                        element.id.to_string(),
+                        format!("{}", coefficient),
                     ));
                 }
-                let perimeter = element.perimeter.ok_or_else(|| {
-                    CaeError::new(
-                        "heat/missing-perimeter",
-                        format!("element `{}` declares convection but no perimeter", element.id),
-                    )
-                })?;
+                let perimeter = element.perimeter.ok_or_else(|| CaeError::heat_missing_perimeter(element.id.to_string()))?;
                 if !positive_finite(perimeter) {
-                    return Err(CaeError::new(
-                        "heat/invalid-perimeter",
-                        format!("perimeter of element `{}` must be positive and finite (currently {perimeter})", element.id),
+                    return Err(CaeError::heat_invalid_perimeter_perimeter_positive_finite(
+                        element.id.to_string(),
+                        format!("{}", perimeter),
                     ));
                 }
-                let ambient = ambient.ok_or_else(|| {
-                    CaeError::new("heat/missing-ambient", "surface convection requires a finite model ambient temperature")
-                })?;
+                let ambient = ambient.ok_or_else(CaeError::heat_missing_ambient)?;
                 let surface = coefficient * perimeter * length;
                 stiffness[from * size + from] += surface / 3.0;
                 stiffness[from * size + to] += surface / 6.0;
@@ -2190,20 +2141,13 @@ pub fn solve_heat(model: &Model) -> Result<HeatSolution, CaeError> {
                 rhs[row] -= stiffness[dof * size + other] * temperatures[other];
             }
         }
-        let solved = solve_dense(reduced, rhs, free.len()).map_err(|()| {
-            CaeError::new(
-                "heat/no-fixed-temperature",
-                "the conduction matrix is singular; every connected component needs at least one fixed temperature",
-            )
-        })?;
+        let solved = solve_dense(reduced, rhs, free.len())
+            .map_err(|()| CaeError::heat_no_fixed_temperature_matrix_singular_every_connected())?;
         for (position, &dof) in free.iter().enumerate() {
             temperatures[dof] = solved[position];
         }
         if solved.iter().any(|value| !value.is_finite()) {
-            return Err(CaeError::new(
-                "heat/no-fixed-temperature",
-                "the temperature solution is not finite; check the fixed temperatures and heat flows",
-            ));
+            return Err(CaeError::heat_no_fixed_temperature_solution_finite_check_temperatures());
         }
     }
     let mut element_flux = Vec::with_capacity(conductors.len());
@@ -2291,16 +2235,13 @@ pub fn solve_heat(model: &Model) -> Result<HeatSolution, CaeError> {
 pub fn solve_tension_only(model: &Model, max_iterations: usize, tolerance: f64) -> Result<TensionOnlySolution, CaeError> {
     reject_spatial(model, "tension-only analysis")?;
     if max_iterations == 0 {
-        return Err(CaeError::new("analysis/invalid-options", "tension-only analysis requires at least one iteration"));
+        return Err(CaeError::analysis_invalid_options_analysis_iteration_tension());
     }
     if !tolerance.is_finite() || tolerance < 0.0 {
-        return Err(CaeError::new(
-            "analysis/invalid-options",
-            format!("tension-only tolerance must be finite and non-negative (currently {tolerance})"),
-        ));
+        return Err(CaeError::analysis_invalid_options_tolerance_finite_non_negative(format!("{}", tolerance)));
     }
     if let Some(issue) = model.validate().into_iter().find(|issue| issue.severity == Severity::Error) {
-        return Err(CaeError::new(issue.code, issue.message));
+        return Err(CaeError::from_issue(issue));
     }
     let mut active = vec![true; model.elements.len()];
     let mut iterations = 0;
@@ -2357,7 +2298,7 @@ pub fn solve_tension_only(model: &Model, max_iterations: usize, tolerance: f64) 
 pub fn solve_matrices(model: &Model) -> Result<SystemMatrices, CaeError> {
     reject_spatial(model, "system matrix export")?;
     if let Some(issue) = model.validate().into_iter().find(|issue| issue.severity == Severity::Error) {
-        return Err(CaeError::new(issue.code, issue.message));
+        return Err(CaeError::from_issue(issue));
     }
     let system = assemble(model)?;
     let layout = &system.layout;
@@ -2419,27 +2360,21 @@ fn component_name(model: &Model, layout: &Layout, component: usize) -> &'static 
 pub fn solve_modal(model: &Model, modes: usize) -> Result<ModalSolution, CaeError> {
     reject_spatial(model, "modal analysis")?;
     if modes == 0 {
-        return Err(CaeError::new("analysis/invalid-modes", "the number of modes must be at least 1"));
+        return Err(CaeError::analysis_invalid_modes_number_modes());
     }
     if let Some(issue) = model.validate().into_iter().find(|issue| issue.severity == Severity::Error) {
-        return Err(CaeError::new(issue.code, issue.message));
+        return Err(CaeError::from_issue(issue));
     }
     let has_node_mass = model.nodes.iter().any(|node| node.mass.is_finite() && node.mass > 0.0);
     if !positive_finite(model.material.density) && !has_node_mass {
-        return Err(CaeError::new(
-            "material/invalid-density",
-            format!(
-                "modal analysis requires a positive mass density or at least one positive nodal mass (density is {})",
-                model.material.density
-            ),
-        ));
+        return Err(CaeError::material_invalid_density_modal_analysis_nodal_positive(format!("{}", model.material.density)));
     }
 
     let system = assemble(model)?;
     let size = system.layout.size;
     let free: Vec<usize> = (0..size).filter(|&dof| !constrained(&system, dof)).collect();
     if free.is_empty() {
-        return Err(CaeError::new("model/mechanism", "no free degrees of freedom available for modal analysis"));
+        return Err(CaeError::model_mechanism_modal_degrees_freedom_available());
     }
     let mass = mass_matrix(model, &system.layout)?;
     let translations = if model.dimension == 3 { 3 } else { 2 };
@@ -2456,18 +2391,12 @@ pub fn solve_modal(model: &Model, modes: usize) -> Result<ModalSolution, CaeErro
     for (row, &row_dof) in free.iter().enumerate() {
         let row_mass = mass[row_dof];
         if !positive_finite(row_mass) {
-            return Err(CaeError::new(
-                "modal/zero-mass",
-                format!("degree of freedom {row_dof} has zero mass; modal analysis is not possible"),
-            ));
+            return Err(CaeError::modal_zero_mass_row_degree_freedom_dof(format!("{}", row_dof)));
         }
         for (column, &column_dof) in free.iter().enumerate() {
             let column_mass = mass[column_dof];
             if !positive_finite(column_mass) {
-                return Err(CaeError::new(
-                    "modal/zero-mass",
-                    format!("degree of freedom {column_dof} has zero mass; modal analysis is not possible"),
-                ));
+                return Err(CaeError::modal_zero_mass_column_degree_freedom_dof(format!("{}", column_dof)));
             }
             matrix[row * count + column] = system.stiffness[row_dof * size + column_dof] / (row_mass * column_mass).sqrt();
         }
@@ -2575,29 +2504,20 @@ pub fn solve_response_spectrum(
     reject_spatial(model, "response-spectrum analysis")?;
     let translations = if model.dimension == 3 { 3 } else { 2 };
     if axis >= translations {
-        return Err(CaeError::new(
-            "analysis/invalid-axis",
-            format!(
-                "response-spectrum axis {axis} is not available in a {}-dimensional model; use axis 0 or 1",
-                model.dimension
-            ),
+        return Err(CaeError::analysis_invalid_axis_spectrum_response_axis_available(
+            format!("{}", axis),
+            format!("{}", model.dimension),
         ));
     }
     if spectrum.is_empty() {
-        return Err(CaeError::new("analysis/invalid-spectrum", "the response spectrum requires at least one point"));
+        return Err(CaeError::analysis_invalid_spectrum_response_point_spectrum());
     }
     for point in spectrum {
         if !point.period.is_finite() || point.period < 0.0 {
-            return Err(CaeError::new(
-                "analysis/invalid-spectrum",
-                format!("spectrum period must be finite and non-negative (currently {})", point.period),
-            ));
+            return Err(CaeError::analysis_invalid_spectrum_period_non_negative_finite(format!("{}", point.period)));
         }
         if !point.acceleration.is_finite() {
-            return Err(CaeError::new(
-                "analysis/invalid-spectrum",
-                format!("spectrum acceleration must be finite (currently {})", point.acceleration),
-            ));
+            return Err(CaeError::analysis_invalid_spectrum_acceleration_finite_spectrum(format!("{}", point.acceleration)));
         }
     }
     let damping = match combination {
@@ -2605,13 +2525,10 @@ pub fn solve_response_spectrum(
         SpectrumCombination::Cqc => {
             let Some(value) = damping
             else {
-                return Err(CaeError::new("spectrum/invalid-damping", "the CQC combination requires a modal damping ratio"));
+                return Err(CaeError::spectrum_invalid_damping_combination_cqc_modal_damping());
             };
             if !value.is_finite() || value <= 0.0 || value > 1.0 {
-                return Err(CaeError::new(
-                    "spectrum/invalid-damping",
-                    format!("the CQC modal damping ratio must be finite and in (0, 1] (currently {value})"),
-                ));
+                return Err(CaeError::spectrum_invalid_damping_finite_value_cqc_modal(format!("{}", value)));
             }
             Some(value)
         }
@@ -2685,7 +2602,7 @@ pub fn solve_response_spectrum(
         .iter()
         .max_by(|left, right| left.magnitude.partial_cmp(&right.magnitude).unwrap_or(std::cmp::Ordering::Equal))
         .cloned()
-        .ok_or_else(|| CaeError::new("model/no-nodes", "the model requires at least 1 node"))?;
+        .ok_or_else(CaeError::model_no_nodes)?;
 
     Ok(ResponseSpectrumSolution {
         format: RESPONSE_SPECTRUM_REPORT_FORMAT.to_string(),
@@ -2783,44 +2700,32 @@ pub fn solve_frequency_response(
 ) -> Result<FrequencyResponseSolution, CaeError> {
     reject_spatial(model, "frequency-response analysis")?;
     if modes == 0 {
-        return Err(CaeError::new("analysis/invalid-modes", "the number of modes must be at least 1"));
+        return Err(CaeError::analysis_invalid_modes_number_modes());
     }
     if points < 2 {
-        return Err(CaeError::new(
-            "analysis/invalid-points",
-            format!("the frequency sweep requires at least 2 points (currently {points})"),
-        ));
+        return Err(CaeError::analysis_invalid_points_frequency_sweep_points(format!("{}", points)));
     }
     if !start_hz.is_finite() || start_hz < 0.0 {
-        return Err(CaeError::new(
-            "analysis/invalid-range",
-            format!("the start frequency must be finite and non-negative (currently {start_hz})"),
-        ));
+        return Err(CaeError::analysis_invalid_range_non_negative_start_frequency(format!("{}", start_hz)));
     }
     if !end_hz.is_finite() || end_hz <= start_hz {
-        return Err(CaeError::new(
-            "analysis/invalid-range",
-            format!("the end frequency must be finite and greater than the start frequency (currently {start_hz}..{end_hz})"),
+        return Err(CaeError::analysis_invalid_range_end_greater_frequency_finite(
+            format!("{}", start_hz),
+            format!("{}", end_hz),
         ));
     }
     if !damping_ratio.is_finite() || damping_ratio <= 0.0 {
-        return Err(CaeError::new(
-            "analysis/invalid-damping",
-            format!("the modal damping ratio must be finite and positive (currently {damping_ratio})"),
-        ));
+        return Err(CaeError::analysis_invalid_damping_modal_damping_ratio_finite(format!("{}", damping_ratio)));
     }
     let translations = if model.dimension == 3 { 3 } else { 2 };
     if axis >= translations {
-        return Err(CaeError::new(
-            "analysis/invalid-axis",
-            format!(
-                "frequency-response axis {axis} is not available in a {}-dimensional model; use axis 0 or 1",
-                model.dimension
-            ),
+        return Err(CaeError::analysis_invalid_axis_frequency_response_axis_available(
+            format!("{}", axis),
+            format!("{}", model.dimension),
         ));
     }
     if let Some(issue) = model.validate().into_iter().find(|issue| issue.severity == Severity::Error) {
-        return Err(CaeError::new(issue.code, issue.message));
+        return Err(CaeError::from_issue(issue));
     }
     let has_prescribed = model.supports.iter().any(|support| {
         support
@@ -2829,25 +2734,16 @@ pub fn solve_frequency_response(
             .is_some_and(|values| values.ux != 0.0 || values.uy != 0.0 || values.uz != 0.0 || values.rz != 0.0)
     });
     if has_prescribed {
-        return Err(CaeError::new(
-            "analysis/unsupported-boundary",
-            "frequency-response analysis requires homogeneous supports; non-zero prescribed displacements are not supported",
-        ));
+        return Err(CaeError::analysis_unsupported_boundary());
     }
     let system = assemble(model)?;
     if system.rotations.iter().any(Option::is_some) {
-        return Err(CaeError::new(
-            "capability/not-implemented",
-            "frequency-response analysis with inclined supports is not implemented",
-        ));
+        return Err(CaeError::capability_not_implemented_frequency_response_inclined_supports());
     }
     let excitation = system.to_global_vector(&system.forces);
     let modal = solve_modal(model, modes)?;
     if modal.modes.is_empty() {
-        return Err(CaeError::new(
-            "modal/no-modes",
-            "modal analysis returned no positive eigenvalue for the frequency response",
-        ));
+        return Err(CaeError::modal_no_modes());
     }
 
     let size = system.layout.size;
@@ -2880,10 +2776,7 @@ pub fn solve_frequency_response(
         modal_terms.push((mode.eigenvalue, modal_force, shape));
     }
     if modal_terms.is_empty() {
-        return Err(CaeError::new(
-            "modal/no-modes",
-            "modal analysis returned no positive eigenvalue for the frequency response",
-        ));
+        return Err(CaeError::modal_no_modes());
     }
 
     let step = (end_hz - start_hz) / (points - 1) as f64;
@@ -2901,10 +2794,7 @@ pub fn solve_frequency_response(
             let imaginary_denominator = 2.0 * damping_ratio * natural * angular;
             let norm = real_denominator * real_denominator + imaginary_denominator * imaginary_denominator;
             if norm <= 0.0 {
-                return Err(CaeError::new(
-                    "analysis/invalid-damping",
-                    format!("the steady-state denominator vanished at {frequency_hz} Hz"),
-                ));
+                return Err(CaeError::analysis_invalid_damping_steady_state_denominator_vanished(format!("{}", frequency_hz)));
             }
             let scale = modal_force / norm;
             for (dof, value) in shape.iter().enumerate() {
@@ -2927,10 +2817,7 @@ pub fn solve_frequency_response(
             }
             let magnitude = squares.sqrt();
             if !magnitude.is_finite() {
-                return Err(CaeError::new(
-                    "analysis/non-finite-response",
-                    format!("the steady-state amplitude of node `{}` is not finite at {frequency_hz} Hz", entry.id),
-                ));
+                return Err(CaeError::analysis_non_finite_response(entry.id.to_string(), format!("{}", frequency_hz)));
             }
             if magnitude > node_peak[node].1 {
                 node_peak[node] = (frequency_hz, magnitude);
@@ -2987,7 +2874,7 @@ pub fn solve_frequency_response(
 pub fn solve_buckling(model: &Model, modes: usize) -> Result<BucklingSolution, CaeError> {
     reject_spatial(model, "buckling analysis")?;
     if modes == 0 {
-        return Err(CaeError::new("analysis/invalid-modes", "buckling mode count must be at least 1"));
+        return Err(CaeError::analysis_invalid_modes_buckling_mode_count());
     }
     let reference = solve(model)?;
     let system = assemble(model)?;
@@ -2995,20 +2882,14 @@ pub fn solve_buckling(model: &Model, modes: usize) -> Result<BucklingSolution, C
     let size = layout.size;
     let free: Vec<usize> = (0..size).filter(|&dof| !constrained(&system, dof)).collect();
     if free.is_empty() {
-        return Err(CaeError::new(
-            "model/mechanism",
-            "no unconstrained degrees of freedom are available for buckling analysis",
-        ));
+        return Err(CaeError::model_mechanism_unconstrained_buckling_degrees_freedom());
     }
 
     let mut geometric = vec![0.0; size * size];
     for (element, result) in system.elements.iter().zip(&reference.elements) {
         let axial_force = result.axial_force;
         if !axial_force.is_finite() {
-            return Err(CaeError::new(
-                "buckling/non-finite",
-                format!("the axial force of element `{}` is not finite", element.id),
-            ));
+            return Err(CaeError::buckling_non_finite(element.id.to_string()));
         }
         let length = element.length;
         match &element.model {
@@ -3070,10 +2951,7 @@ pub fn solve_buckling(model: &Model, modes: usize) -> Result<BucklingSolution, C
                 }
             }
             ElementModel::Frame(_) => {
-                return Err(CaeError::new(
-                    "capability/not-implemented",
-                    format!("buckling is not implemented for beam3d member `{}`", element.id),
-                ));
+                return Err(CaeError::capability_not_implemented_buckling_member_beam3d_implemented(element.id.to_string()));
             }
         }
     }
@@ -3088,12 +2966,8 @@ pub fn solve_buckling(model: &Model, modes: usize) -> Result<BucklingSolution, C
         }
     }
 
-    let factor = cholesky(&stiffness_reduced, count).ok_or_else(|| {
-        CaeError::new(
-            "model/mechanism",
-            "the free stiffness matrix is not positive definite: the structure is under-constrained or contains a mechanism, so buckling analysis cannot proceed",
-        )
-    })?;
+    let factor =
+        cholesky(&stiffness_reduced, count).ok_or_else(CaeError::model_mechanism_positive_definite_proceed_stiffness)?;
 
     // A = L⁻¹·Kg·L⁻ᵀ is symmetric; its eigenvalues μ give λ = −1/μ.
     let mut left = vec![0.0; count * count];
@@ -3214,24 +3088,18 @@ pub fn solve_buckling_combinations(
 ) -> Result<BucklingCombinationSolution, CaeError> {
     reject_spatial(model, "buckling combinations")?;
     if modes == 0 {
-        return Err(CaeError::new("analysis/invalid-modes", "buckling mode count must be at least 1"));
+        return Err(CaeError::analysis_invalid_modes_buckling_mode_count());
     }
     if combinations.is_empty() {
-        return Err(CaeError::new(
-            "combination/none",
-            "no load combinations are defined; add at least one combination before solving buckling",
-        ));
+        return Err(CaeError::combination_none_buckling_load_combinations_defined());
     }
     let mut cases = Vec::with_capacity(combinations.len());
     for combination in combinations {
         if combination.name.trim().is_empty() {
-            return Err(CaeError::new("combination/invalid-name", "a load combination requires a non-empty name"));
+            return Err(CaeError::combination_invalid_name_non_load_combination_empty());
         }
         if !combination.loads.is_finite() || !combination.gravity.is_finite() {
-            return Err(CaeError::new(
-                "combination/invalid-factor",
-                format!("load combination `{}` factors must be finite", combination.name),
-            ));
+            return Err(CaeError::combination_invalid_factor_factors_load_combination_finite(combination.name.to_string()));
         }
         let scaled = combination_model(model, combination)?;
         let solution = solve_buckling(&scaled, modes)?;
@@ -3276,10 +3144,7 @@ pub fn solve_buckling_combinations(
 /// moment.
 pub fn solve_internal_forces(model: &Model, stations: usize) -> Result<InternalForceSolution, CaeError> {
     if stations < 2 {
-        return Err(CaeError::new(
-            "analysis/invalid-stations",
-            format!("internal force sampling requires at least 2 stations, but {stations} were requested"),
-        ));
+        return Err(CaeError::analysis_invalid_stations_internal_force_sampling_stations(format!("{}", stations)));
     }
     let solution = solve(model)?;
     let system = assemble(model)?;
@@ -3402,10 +3267,7 @@ impl InternalForceSolution {
 pub fn solve_stress(model: &Model, stations: usize) -> Result<StressSolution, CaeError> {
     reject_spatial(model, "stress recovery")?;
     if stations < 2 {
-        return Err(CaeError::new(
-            "analysis/invalid-stations",
-            format!("stress recovery requires at least 2 stations, but {stations} were requested"),
-        ));
+        return Err(CaeError::analysis_invalid_stations_stress_recovery_stations_requested(format!("{}", stations)));
     }
     let solution = solve(model)?;
     let diagram = solve_internal_forces(model, stations)?;
@@ -3415,10 +3277,7 @@ pub fn solve_stress(model: &Model, stations: usize) -> Result<StressSolution, Ca
     };
     let has_beam = model.elements.iter().any(|element| element.kind == ElementKind::Beam);
     if has_beam && properties.is_none() {
-        return Err(CaeError::new(
-            "material/missing-section",
-            "stress recovery for beam elements requires a parametric material section (`material.section`) to provide the extreme-fibre distance",
-        ));
+        return Err(CaeError::material_missing_section_elements_provide_extreme_fibre());
     }
     let allowable = model.material.allowable_stress;
 
@@ -3428,25 +3287,15 @@ pub fn solve_stress(model: &Model, stations: usize) -> Result<StressSolution, Ca
         let section_modulus = match element.kind {
             ElementKind::Truss => 0.0,
             ElementKind::Beam => {
-                let properties = properties.as_ref().ok_or_else(|| {
-                    CaeError::new(
-                        "material/missing-section",
-                        format!("beam element `{}` needs a parametric material section for stress recovery", element.id),
-                    )
-                })?;
-                let inertia = resolve_inertia(model, element).ok_or_else(|| {
-                    CaeError::new(
-                        "element/invalid-inertia",
-                        format!("beam element `{}` requires a positive finite inertia", element.id),
-                    )
-                })?;
+                let properties = properties
+                    .as_ref()
+                    .ok_or_else(|| CaeError::material_missing_section_needs_beam_parametric_stress(element.id.to_string()))?;
+                let inertia = resolve_inertia(model, element)
+                    .ok_or_else(|| CaeError::element_invalid_inertia_beam_finite_inertia_positive(element.id.to_string()))?;
                 inertia / properties.extreme_fiber
             }
             ElementKind::Beam3D => {
-                return Err(CaeError::new(
-                    "capability/not-implemented",
-                    format!("stress recovery is not implemented for beam3d member `{}`", element.id),
-                ));
+                return Err(CaeError::capability_not_implemented_stress_recovery_member_beam3d(element.id.to_string()));
             }
         };
 
@@ -3494,7 +3343,7 @@ pub fn solve_stress(model: &Model, stations: usize) -> Result<StressSolution, Ca
     let governing_element = elements
         .iter()
         .max_by(|left, right| left.max_abs_stress.partial_cmp(&right.max_abs_stress).unwrap_or(std::cmp::Ordering::Equal))
-        .ok_or_else(|| CaeError::new("model/no-elements", "the model requires at least 1 element"))?;
+        .ok_or_else(CaeError::model_no_elements)?;
     let governing = StressGoverning {
         element: governing_element.id.clone(),
         position: governing_element.governing_position,
@@ -3532,10 +3381,7 @@ pub fn solve_stress(model: &Model, stations: usize) -> Result<StressSolution, Ca
 pub fn solve_deflection(model: &Model, stations: usize) -> Result<DeflectionSolution, CaeError> {
     reject_spatial(model, "deflection control")?;
     if stations < 2 {
-        return Err(CaeError::new(
-            "analysis/invalid-stations",
-            format!("deflection sampling requires at least 2 stations, but {stations} were requested"),
-        ));
+        return Err(CaeError::analysis_invalid_stations_deflection_sampling_stations_requested(format!("{}", stations)));
     }
     let solution = solve(model)?;
     let system = assemble(model)?;
@@ -3579,10 +3425,7 @@ pub fn solve_deflection(model: &Model, stations: usize) -> Result<DeflectionSolu
                 (local[0], local[1], local[2], local[3], local[4], local[5])
             }
             ElementModel::Frame(_) => {
-                return Err(CaeError::new(
-                    "capability/not-implemented",
-                    format!("deflection control is not implemented for beam3d member `{}`", element.id),
-                ));
+                return Err(CaeError::capability_not_implemented_deflection_control_member_beam3d(element.id.to_string()));
             }
         };
 
@@ -3591,12 +3434,8 @@ pub fn solve_deflection(model: &Model, stations: usize) -> Result<DeflectionSolu
         let mut load_end = 0.0;
         let mut axial_uniform = 0.0;
         if let ElementModel::Beam(beam) = &element.model {
-            let inertia = resolve_inertia(model, &model.elements[index]).ok_or_else(|| {
-                CaeError::new(
-                    "element/invalid-inertia",
-                    format!("beam element `{}` requires a positive finite inertia", element.id),
-                )
-            })?;
+            let inertia = resolve_inertia(model, &model.elements[index])
+                .ok_or_else(|| CaeError::element_invalid_inertia_beam_finite_inertia_positive(element.id.to_string()))?;
             flexural_rigidity = element.youngs_modulus * inertia;
             load_start = beam.transverse_start;
             load_end = beam.transverse_end;
@@ -3701,7 +3540,7 @@ pub fn solve_deflection(model: &Model, stations: usize) -> Result<DeflectionSolu
         });
     }
 
-    let governing = governing.ok_or_else(|| CaeError::new("model/no-elements", "the model requires at least 1 element"))?;
+    let governing = governing.ok_or_else(CaeError::model_no_elements)?;
     Ok(DeflectionSolution {
         format: DEFLECTION_REPORT_FORMAT.to_string(),
         version: DEFLECTION_REPORT_VERSION,
@@ -3796,7 +3635,7 @@ pub fn solve_nodal_stress(model: &Model, stations: usize) -> Result<NodalStressS
             governing = Some(node);
         }
     }
-    let governing = governing.ok_or_else(|| CaeError::new("model/no-elements", "the model requires at least 1 element"))?;
+    let governing = governing.ok_or_else(CaeError::model_no_elements)?;
     let allowable = stress.allowable_stress;
     Ok(NodalStressSolution {
         format: NODAL_STRESS_REPORT_FORMAT.to_string(),
@@ -3846,13 +3685,10 @@ pub fn summarize_load_cases(model: &Model) -> Result<LoadCaseSummary, CaeError> 
     let mut cases = vec![load_case_row("base", 1.0, 1.0, &base)];
     for combination in &model.combinations {
         if combination.name.trim().is_empty() {
-            return Err(CaeError::new("combination/invalid-name", "a load combination requires a non-empty name"));
+            return Err(CaeError::combination_invalid_name_non_load_combination_empty());
         }
         if !combination.loads.is_finite() || !combination.gravity.is_finite() || !combination.thermal.is_finite() {
-            return Err(CaeError::new(
-                "combination/invalid-factor",
-                format!("load combination `{}` requires finite loads, gravity and thermal factors", combination.name),
-            ));
+            return Err(CaeError::combination_invalid_factor_loads_gravity_thermal_factors(combination.name.to_string()));
         }
         let scaled = combination_model(model, combination)?;
         let solution = solve(&scaled)?;
@@ -3886,26 +3722,17 @@ pub fn summarize_load_cases(model: &Model) -> Result<LoadCaseSummary, CaeError> 
 pub fn summarize_model(model: &Model) -> Result<ModelSummaryReport, CaeError> {
     let density = model.material.density;
     if !density.is_finite() || density < 0.0 {
-        return Err(CaeError::new(
-            "material/invalid-density",
-            format!("the model summary requires a finite non-negative mass density (currently {density})"),
-        ));
+        return Err(CaeError::material_invalid_density_model_summary_finite_non(format!("{}", density)));
     }
     let nodes: HashMap<&str, usize> =
         model.nodes.iter().enumerate().map(|(position, node)| (node.id.as_str(), position)).collect();
     let mut nodal_mass = 0.0;
     for node in &model.nodes {
         if !node.x.is_finite() || !node.y.is_finite() || !node.z.is_finite() {
-            return Err(CaeError::new(
-                "node/invalid-coordinate",
-                format!("node `{}` must have finite coordinates before a summary can be produced", node.id),
-            ));
+            return Err(CaeError::node_invalid_coordinate_summary_produced_finite_coordinates(node.id.to_string()));
         }
         if !node.mass.is_finite() || node.mass < 0.0 {
-            return Err(CaeError::new(
-                "node/invalid-mass",
-                format!("mass of node `{}` must be finite and non-negative (currently {})", node.id, node.mass),
-            ));
+            return Err(CaeError::node_invalid_mass_mass_node_finite_non(node.id.to_string(), format!("{}", node.mass)));
         }
         nodal_mass += node.mass;
     }
@@ -3919,15 +3746,12 @@ pub fn summarize_model(model: &Model) -> Result<ModelSummaryReport, CaeError> {
     let mut truss_elements = 0;
     let mut beam_elements = 0;
     for element in &model.elements {
-        let from = *nodes.get(element.from.as_str()).ok_or_else(|| {
-            CaeError::new(
-                "element/unknown-node",
-                format!("element `{}` references unknown node `{}`", element.id, element.from),
-            )
-        })?;
-        let to = *nodes.get(element.to.as_str()).ok_or_else(|| {
-            CaeError::new("element/unknown-node", format!("element `{}` references unknown node `{}`", element.id, element.to))
-        })?;
+        let from = *nodes
+            .get(element.from.as_str())
+            .ok_or_else(|| CaeError::element_unknown_node_references_node(element.id.to_string(), element.from.to_string()))?;
+        let to = *nodes
+            .get(element.to.as_str())
+            .ok_or_else(|| CaeError::element_unknown_node_references_node(element.id.to_string(), element.to.to_string()))?;
         let start = &model.nodes[from];
         let end = &model.nodes[to];
         let delta_x = end.x - start.x;
@@ -3991,7 +3815,7 @@ pub fn summarize_model(model: &Model) -> Result<ModelSummaryReport, CaeError> {
     for support in &model.supports {
         let Some(&position) = nodes.get(support.node.as_str())
         else {
-            return Err(CaeError::new("support/unknown-node", format!("support references unknown node `{}`", support.node)));
+            return Err(CaeError::support_unknown_node_reason2(support.node.to_string()));
         };
         let base = position * slots;
         if support.dx {
@@ -4072,10 +3896,7 @@ fn effective_area(model: &Model, element: &Element) -> Result<f64, CaeError> {
         Ok(area)
     }
     else {
-        Err(CaeError::new(
-            "material/invalid",
-            format!("effective area of element `{}` must be positive and finite (currently {area})", element.id),
-        ))
+        Err(CaeError::material_invalid_effective_area_finite_positive(element.id.to_string(), format!("{}", area)))
     }
 }
 
@@ -4097,41 +3918,29 @@ fn effective_area(model: &Model, element: &Element) -> Result<f64, CaeError> {
 /// and deactivation screens, not for a multi-step stress-history analysis.
 pub fn solve_construction_stages(model: &Model, stages: &[ConstructionStage]) -> Result<ConstructionStageSolution, CaeError> {
     if stages.is_empty() {
-        return Err(CaeError::new("stage/none", "no construction stages are defined; add at least one stage before solving"));
+        return Err(CaeError::stage_none());
     }
     let mut names = std::collections::HashSet::new();
     let mut rows = Vec::with_capacity(stages.len());
     for stage in stages {
         if stage.name.trim().is_empty() {
-            return Err(CaeError::new("stage/invalid-name", "a construction stage requires a non-empty name"));
+            return Err(CaeError::stage_invalid_name());
         }
         if !names.insert(stage.name.as_str()) {
-            return Err(CaeError::new(
-                "stage/duplicate-name",
-                format!("construction stage `{}` is defined more than once", stage.name),
-            ));
+            return Err(CaeError::stage_duplicate_name(stage.name.to_string()));
         }
         if !stage.loads.is_finite() || !stage.gravity.is_finite() {
-            return Err(CaeError::new(
-                "stage/invalid-factor",
-                format!("construction stage `{}` requires finite loads and gravity factors", stage.name),
-            ));
+            return Err(CaeError::stage_invalid_factor(stage.name.to_string()));
         }
         let mut active_model = model.clone();
         if let Some(ids) = &stage.elements {
             if ids.is_empty() {
-                return Err(CaeError::new(
-                    "stage/no-elements",
-                    format!("construction stage `{}` activates no element; omit `elements` to keep every element", stage.name),
-                ));
+                return Err(CaeError::stage_no_elements(stage.name.to_string()));
             }
             let mut active = std::collections::HashSet::with_capacity(ids.len());
             for id in ids {
                 if !active_model.elements.iter().any(|element| &element.id == id) {
-                    return Err(CaeError::new(
-                        "stage/unknown-element",
-                        format!("construction stage `{}` references unknown element `{id}`", stage.name),
-                    ));
+                    return Err(CaeError::stage_unknown_element(stage.name.to_string(), id.to_string()));
                 }
                 active.insert(id.as_str());
             }
@@ -4185,21 +3994,15 @@ fn resolve_inertia(model: &Model, element: &Element) -> Option<f64> {
 /// codes.
 pub fn solve_combinations(model: &Model, combinations: &[LoadCombination]) -> Result<CombinationSolution, CaeError> {
     if combinations.is_empty() {
-        return Err(CaeError::new(
-            "combination/none",
-            "no load combinations are defined; add at least one combination before solving",
-        ));
+        return Err(CaeError::combination_none_load_combinations_defined_add());
     }
     let mut cases = Vec::with_capacity(combinations.len());
     for combination in combinations {
         if combination.name.trim().is_empty() {
-            return Err(CaeError::new("combination/invalid-name", "a load combination requires a non-empty name"));
+            return Err(CaeError::combination_invalid_name_non_load_combination_empty());
         }
         if !combination.loads.is_finite() || !combination.gravity.is_finite() || !combination.thermal.is_finite() {
-            return Err(CaeError::new(
-                "combination/invalid-factor",
-                format!("load combination `{}` factors must be finite", combination.name),
-            ));
+            return Err(CaeError::combination_invalid_factor_factors_load_combination_finite(combination.name.to_string()));
         }
         let scaled = combination_model(model, combination)?;
         let solution = solve(&scaled)?;
@@ -4256,12 +4059,9 @@ fn nonlinear_bar_state(
     }
     let length = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
     if !positive_finite(length) {
-        return Err(CaeError::new(
-            "analysis/degenerate-element",
-            format!(
-                "the bar between nodes `{}` and `{}` collapses to zero length during the nonlinear iteration",
-                model.nodes[bar.from].id, model.nodes[bar.to].id
-            ),
+        return Err(CaeError::analysis_degenerate_element(
+            model.nodes[bar.from].id.to_string(),
+            model.nodes[bar.to].id.to_string(),
         ));
     }
     let direction = [delta[0] / length, delta[1] / length, delta[2] / length];
@@ -4359,37 +4159,28 @@ pub fn solve_nonlinear(
 ) -> Result<NonlinearSolution, CaeError> {
     reject_spatial(model, "nonlinear analysis")?;
     if increments == 0 {
-        return Err(CaeError::new("analysis/invalid-increments", "the nonlinear load increments must be at least 1"));
+        return Err(CaeError::analysis_invalid_increments());
     }
     if max_iterations == 0 {
-        return Err(CaeError::new("analysis/invalid-iterations", "the nonlinear iteration limit must be at least 1"));
+        return Err(CaeError::analysis_invalid_iterations());
     }
     if !tolerance.is_finite() || tolerance <= 0.0 {
-        return Err(CaeError::new(
-            "analysis/invalid-tolerance",
-            format!("the nonlinear convergence tolerance must be finite and positive (currently {tolerance})"),
-        ));
+        return Err(CaeError::analysis_invalid_tolerance(format!("{}", tolerance)));
     }
     if model.elements.iter().any(|element| element.kind == ElementKind::Beam) {
-        return Err(CaeError::new(
-            "capability/not-implemented",
-            "geometric nonlinear analysis of beam elements is not implemented; only truss models are supported",
-        ));
+        return Err(CaeError::capability_not_implemented_supported_geometric_nonlinear_elements());
     }
     if let Some(issue) = model.validate().into_iter().find(|issue| issue.severity == Severity::Error) {
-        return Err(CaeError::new(issue.code, issue.message));
+        return Err(CaeError::from_issue(issue));
     }
     let system = assemble(model)?;
     if system.rotations.iter().any(Option::is_some) {
-        return Err(CaeError::new(
-            "capability/not-implemented",
-            "geometric nonlinear analysis with inclined supports is not implemented",
-        ));
+        return Err(CaeError::capability_not_implemented_geometric_nonlinear_inclined_supports());
     }
     let size = system.layout.size;
     let free: Vec<usize> = (0..size).filter(|&dof| !constrained(&system, dof)).collect();
     if free.is_empty() {
-        return Err(CaeError::new("model/mechanism", "no free degrees of freedom available for nonlinear analysis"));
+        return Err(CaeError::model_mechanism_nonlinear_degrees_freedom_available());
     }
     let components = if model.dimension == 3 { 3 } else { 2 };
     let bars: Vec<NonlinearBar> = system
@@ -4403,7 +4194,7 @@ pub fn solve_nonlinear(
         })
         .collect();
     if bars.is_empty() {
-        return Err(CaeError::new("model/no-elements", "the model requires at least 1 element"));
+        return Err(CaeError::model_no_elements());
     }
     let external: Vec<f64> = free.iter().map(|&dof| system.forces[dof]).collect();
     let external_norm = vector_norm(&external);
@@ -4433,30 +4224,22 @@ pub fn solve_nonlinear(
                     reduced[row * count + column] = tangent[row_dof * size + column_dof];
                 }
             }
-            let delta = solve_dense(reduced, residual, count).map_err(|()| {
-                CaeError::new(
-                    "analysis/singular-tangent",
-                    format!(
-                        "the nonlinear tangent is singular at load step {step}/{increments}; the configuration is unstable"
-                    ),
-                )
-            })?;
+            let delta = solve_dense(reduced, residual, count)
+                .map_err(|()| CaeError::analysis_singular_tangent(format!("{}", step), format!("{}", increments)))?;
             for (index, &dof) in free.iter().enumerate() {
                 displacement[dof] += delta[index];
             }
             if displacement.iter().any(|value| !value.is_finite()) {
-                return Err(CaeError::new(
-                    "analysis/non-finite-displacement",
-                    format!("the nonlinear iteration produced non-finite displacements at load step {step}/{increments}"),
-                ));
+                return Err(CaeError::analysis_non_finite_displacement(format!("{}", step), format!("{}", increments)));
             }
         }
         if !converged {
-            return Err(CaeError::new(
-                "analysis/not-converged",
-                format!(
-                    "geometric nonlinear analysis did not converge after {max_iterations} iterations at load step {step}/{increments} (residual {residual_norm:.6e}, tolerance {tolerance:.6e})"
-                ),
+            return Err(CaeError::analysis_not_converged(
+                format!("{}", max_iterations),
+                format!("{}", step),
+                format!("{}", increments),
+                format!("{:.6e}", residual_norm),
+                format!("{:.6e}", tolerance),
             ));
         }
     }
@@ -4485,7 +4268,7 @@ pub fn solve_nonlinear(
         .iter()
         .max_by(|left, right| left.magnitude.partial_cmp(&right.magnitude).unwrap_or(std::cmp::Ordering::Equal))
         .cloned()
-        .ok_or_else(|| CaeError::new("model/no-nodes", "the model requires at least 1 node"))?;
+        .ok_or_else(CaeError::model_no_nodes)?;
 
     Ok(NonlinearSolution {
         format: NONLINEAR_REPORT_FORMAT.to_string(),
@@ -4537,10 +4320,7 @@ fn scaled_model(model: &Model, loads: f64, gravity: f64) -> Model {
 /// `combination/invalid-factor`.
 fn combination_model(model: &Model, combination: &LoadCombination) -> Result<Model, CaeError> {
     if !combination.thermal.is_finite() {
-        return Err(CaeError::new(
-            "combination/invalid-factor",
-            format!("load combination `{}` requires a finite thermal factor", combination.name),
-        ));
+        return Err(CaeError::combination_invalid_factor_thermal_factor_load_combination(combination.name.to_string()));
     }
     let mut scaled = scaled_model(model, combination.loads, combination.gravity);
     for element in &mut scaled.elements {
@@ -4553,17 +4333,15 @@ fn combination_model(model: &Model, combination: &LoadCombination) -> Result<Mod
     }
     for entry in &combination.patterns {
         if !entry.factor.is_finite() {
-            return Err(CaeError::new(
-                "combination/invalid-factor",
-                format!("pattern `{}` of load combination `{}` requires a finite factor", entry.pattern, combination.name),
+            return Err(CaeError::combination_invalid_factor_pattern_factor_load_combination(
+                entry.pattern.to_string(),
+                combination.name.to_string(),
             ));
         }
-        let pattern = model.patterns.iter().find(|pattern| pattern.name == entry.pattern).ok_or_else(|| {
-            CaeError::new(
-                "combination/unknown-pattern",
-                format!("load combination `{}` references unknown load pattern `{}`", combination.name, entry.pattern),
-            )
-        })?;
+        let pattern =
+            model.patterns.iter().find(|pattern| pattern.name == entry.pattern).ok_or_else(|| {
+                CaeError::combination_unknown_pattern(combination.name.to_string(), entry.pattern.to_string())
+            })?;
         for load in &pattern.loads {
             scaled.loads.push(Load {
                 node: load.node.clone(),
@@ -4700,10 +4478,7 @@ pub(crate) fn check_stability(model: &Model) -> Result<(), Vec<String>> {
 /// explicit `capability/not-implemented` behaviour.
 fn reject_spatial(model: &Model, feature: &str) -> Result<(), CaeError> {
     if has_spatial_beams(model) {
-        return Err(CaeError::new(
-            "capability/not-implemented",
-            format!("{feature} is not implemented for beam3d members; use linear static analysis instead"),
-        ));
+        return Err(CaeError::capability_not_implemented_instead_feature_members_linear(feature.to_string()));
     }
     Ok(())
 }
@@ -4779,24 +4554,18 @@ fn assemble_with_active(model: &Model, active_elements: Option<&[bool]>) -> Resu
     let density = model.material.density;
     let gravity = model.gravity;
     if gravity.is_some() && !positive_finite(density) {
-        return Err(CaeError::new(
-            "material/invalid-density",
-            format!("gravity requires a positive mass density (currently {density})"),
-        ));
+        return Err(CaeError::material_invalid_density_gravity_positive_mass_density(format!("{}", density)));
     }
     let translation_components = if model.dimension == 3 { 3 } else { 2 };
 
     for (element_index, element) in model.elements.iter().enumerate() {
         let element_active = active_elements.is_none_or(|mask| mask[element_index]);
-        let from = *index.get(element.from.as_str()).ok_or_else(|| {
-            CaeError::new(
-                "element/unknown-node",
-                format!("element `{}` references unknown node `{}`", element.id, element.from),
-            )
-        })?;
-        let to = *index.get(element.to.as_str()).ok_or_else(|| {
-            CaeError::new("element/unknown-node", format!("element `{}` references unknown node `{}`", element.id, element.to))
-        })?;
+        let from = *index
+            .get(element.from.as_str())
+            .ok_or_else(|| CaeError::element_unknown_node_references_node(element.id.to_string(), element.from.to_string()))?;
+        let to = *index
+            .get(element.to.as_str())
+            .ok_or_else(|| CaeError::element_unknown_node_references_node(element.id.to_string(), element.to.to_string()))?;
         let delta = [
             model.nodes[to].x - model.nodes[from].x,
             model.nodes[to].y - model.nodes[from].y,
@@ -4804,19 +4573,13 @@ fn assemble_with_active(model: &Model, active_elements: Option<&[bool]>) -> Resu
         ];
         let length = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
         if !positive_finite(length) {
-            return Err(CaeError::new("element/zero-length", format!("element `{}` has zero length", element.id)));
+            return Err(CaeError::element_zero_length_zero_length(element.id.to_string()));
         }
         let (youngs_modulus, area) = resolve_material(model, element)?;
         let thermal = match element.temperature {
             Some(delta) => {
                 let alpha = model.material.alpha.filter(|value| value.is_finite()).ok_or_else(|| {
-                    CaeError::new(
-                        "material/missing-alpha",
-                        format!(
-                            "element `{}` declares a temperature change but the material does not define a finite coefficient of thermal expansion (alpha)",
-                            element.id
-                        ),
-                    )
+                    CaeError::material_missing_alpha_change_declares_temperature_material(element.id.to_string())
                 })?;
                 youngs_modulus * area * alpha * delta
             }
@@ -4826,13 +4589,7 @@ fn assemble_with_active(model: &Model, active_elements: Option<&[bool]>) -> Resu
         match element.kind {
             ElementKind::Beam => {
                 if model.dimension != 2 {
-                    return Err(CaeError::new(
-                        "capability/not-implemented",
-                        format!(
-                            "3D beam elements (element `{}`) are not implemented; beam supports dimension=2 only",
-                            element.id
-                        ),
-                    ));
+                    return Err(CaeError::capability_not_implemented_d_elements_dimension_beam(element.id.to_string()));
                 }
                 let inertia = element
                     .inertia
@@ -4844,25 +4601,14 @@ fn assemble_with_active(model: &Model, active_elements: Option<&[bool]>) -> Resu
                             .map(|properties| properties.inertia_strong)
                     })
                     .filter(|value| positive_finite(*value))
-                    .ok_or_else(|| {
-                        CaeError::new(
-                            "element/invalid-inertia",
-                            format!(
-                                "beam element `{}` requires a positive finite inertia, or a material section that provides one",
-                                element.id
-                            ),
-                        )
-                    })?;
+                    .ok_or_else(|| CaeError::element_invalid_inertia_beam_material_section_provides(element.id.to_string()))?;
                 let c = delta[0] / length;
                 let s = delta[1] / length;
                 let mut local_load = [0.0; 6];
                 if element.distributed_load.is_some_and(|value| !value.is_finite())
                     || element.distributed_load_end.is_some_and(|value| !value.is_finite())
                 {
-                    return Err(CaeError::new(
-                        "element/invalid-distributed-load",
-                        format!("distributed load w of element `{}` must be finite", element.id),
-                    ));
+                    return Err(CaeError::element_invalid_distributed_load_w_distributed_load_finite(element.id.to_string()));
                 }
                 let user_start = element.distributed_load.unwrap_or(0.0);
                 let user_end = element.distributed_load_end.unwrap_or(user_start);
@@ -4882,12 +4628,10 @@ fn assemble_with_active(model: &Model, active_elements: Option<&[bool]>) -> Resu
                 let partial = match (element.distributed_load_from, element.distributed_load_to) {
                     (Some(start), Some(end)) => {
                         if !start.is_finite() || !end.is_finite() || start < 0.0 || end > 1.0 || start >= end {
-                            return Err(CaeError::new(
-                                "element/invalid-load-span",
-                                format!(
-                                    "load span of element `{}` must satisfy 0 <= start < end <= 1 (currently {start}..{end})",
-                                    element.id
-                                ),
+                            return Err(CaeError::element_invalid_load_span_satisfy_span_start_end(
+                                element.id.to_string(),
+                                format!("{}", start),
+                                format!("{}", end),
                             ));
                         }
                         let partial = PartialLoad { start, end, load_start: user_start, load_end: user_end };
@@ -4900,12 +4644,8 @@ fn assemble_with_active(model: &Model, active_elements: Option<&[bool]>) -> Resu
                         None
                     }
                     _ => {
-                        return Err(CaeError::new(
-                            "element/invalid-load-span",
-                            format!(
-                                "element `{}` must declare both the start and the end fraction of a distributed load span",
-                                element.id
-                            ),
+                        return Err(CaeError::element_invalid_load_span_declare_fraction_both_distributed(
+                            element.id.to_string(),
                         ));
                     }
                 };
@@ -4923,19 +4663,12 @@ fn assemble_with_active(model: &Model, active_elements: Option<&[bool]>) -> Resu
                 // moments `E·I·alpha·ΔT/h`.
                 if let Some(gradient) = element.temperature_gradient {
                     if !gradient.is_finite() {
-                        return Err(CaeError::new(
-                            "element/invalid-temperature-gradient",
-                            format!("temperature gradient of element `{}` must be finite", element.id),
+                        return Err(CaeError::element_invalid_temperature_gradient_temperature_gradient_finite(
+                            element.id.to_string(),
                         ));
                     }
                     let alpha = model.material.alpha.filter(|value| value.is_finite()).ok_or_else(|| {
-                        CaeError::new(
-                            "material/missing-alpha",
-                            format!(
-                                "element `{}` declares a temperature gradient but the material does not define a finite coefficient of thermal expansion (alpha)",
-                                element.id
-                            ),
-                        )
+                        CaeError::material_missing_alpha_gradient_declares_temperature_material(element.id.to_string())
                     })?;
                     let depth = model
                         .material
@@ -4943,13 +4676,7 @@ fn assemble_with_active(model: &Model, active_elements: Option<&[bool]>) -> Resu
                         .and_then(|section| section.properties().ok())
                         .map(|properties| 2.0 * properties.extreme_fiber)
                         .ok_or_else(|| {
-                            CaeError::new(
-                                "material/missing-section",
-                                format!(
-                                    "element `{}` declares a temperature gradient but the material does not define a section depth",
-                                    element.id
-                                ),
-                            )
+                            CaeError::material_missing_section_declares_temperature_gradient_define(element.id.to_string())
                         })?;
                     let moment = youngs_modulus * inertia * alpha * gradient / depth;
                     local_load[2] += moment;
@@ -5017,18 +4744,13 @@ fn assemble_with_active(model: &Model, active_elements: Option<&[bool]>) -> Resu
             }
             ElementKind::Beam3D => {
                 if model.dimension != 3 {
-                    return Err(CaeError::new(
-                        "document/dimension-mismatch",
-                        format!("beam3d element `{}` requires a three-dimensional document", element.id),
+                    return Err(CaeError::document_dimension_mismatch_beam3d_three_dimensional_document(
+                        element.id.to_string(),
                     ));
                 }
                 if element.temperature_gradient.is_some() {
-                    return Err(CaeError::new(
-                        "element/gradient-requires-beam",
-                        format!(
-                            "temperature gradients are only implemented for two-dimensional beam elements (element `{}`)",
-                            element.id
-                        ),
+                    return Err(CaeError::element_gradient_requires_beam_gradients_implemented_two_dimensional(
+                        element.id.to_string(),
                     ));
                 }
                 let section = model.material.section.and_then(|section| section.properties().ok());
@@ -5037,38 +4759,23 @@ fn assemble_with_active(model: &Model, active_elements: Option<&[bool]>) -> Resu
                     .or_else(|| section.map(|properties| properties.inertia_strong))
                     .filter(|value| positive_finite(*value))
                     .ok_or_else(|| {
-                        CaeError::new(
-                            "element/invalid-inertia",
-                            format!(
-                                "beam3d element `{}` requires a positive finite inertia, or a material section that provides one",
-                                element.id
-                            ),
-                        )
+                        CaeError::element_invalid_inertia_material_section_provides_beam3d(element.id.to_string())
                     })?;
                 let inertia_weak = element.inertia_weak.unwrap_or(inertia);
                 if !positive_finite(inertia_weak) {
-                    return Err(CaeError::new(
-                        "element/invalid-inertia",
-                        format!("beam3d element `{}` inertiaWeak must be positive and finite", element.id),
-                    ));
+                    return Err(CaeError::element_invalid_inertia_inertiaweak_beam3d_finite_positive(element.id.to_string()));
                 }
                 let torsion = element
                     .torsion
                     .or_else(|| section.map(|properties| properties.torsion_constant))
                     .filter(|value| positive_finite(*value))
                     .ok_or_else(|| {
-                        CaeError::new(
-                            "element/invalid-torsion",
-                            format!(
-                                "beam3d element `{}` requires a positive finite torsion constant J, or a material section that provides one",
-                                element.id
-                            ),
-                        )
+                        CaeError::element_invalid_torsion_finite_material_section_provides(element.id.to_string())
                     })?;
                 let shear_modulus = resolve_shear_modulus(model, youngs_modulus)?;
                 let axis = [delta[0] / length, delta[1] / length, delta[2] / length];
-                let rotation = frame_local_axes(element, &axis)
-                    .map_err(|error| CaeError::new(error.code, format!("{} (element `{}`)", error.message, element.id)))?;
+                let rotation =
+                    frame_local_axes(element, &axis).map_err(|error| CaeError::with_element(element.id.clone(), error))?;
                 let local_stiffness =
                     frame_stiffness(youngs_modulus, shear_modulus, area, inertia, inertia_weak, torsion, length);
                 let transform = frame_transform(&rotation);
@@ -5080,9 +4787,9 @@ fn assemble_with_active(model: &Model, active_elements: Option<&[bool]>) -> Resu
                     ("wzEnd", element.distributed_load_z_end),
                 ] {
                     if value.is_some_and(|value| !value.is_finite()) {
-                        return Err(CaeError::new(
-                            "element/invalid-distributed-load",
-                            format!("distributed load {name} of element `{}` must be finite", element.id),
+                        return Err(CaeError::element_invalid_distributed_load_name_distributed_load_finite(
+                            name.to_string(),
+                            element.id.to_string(),
                         ));
                     }
                 }
@@ -5114,12 +4821,10 @@ fn assemble_with_active(model: &Model, active_elements: Option<&[bool]>) -> Resu
                 let partial = match (element.distributed_load_from, element.distributed_load_to) {
                     (Some(start), Some(end)) => {
                         if !start.is_finite() || !end.is_finite() || start < 0.0 || end > 1.0 || start >= end {
-                            return Err(CaeError::new(
-                                "element/invalid-load-span",
-                                format!(
-                                    "load span of element `{}` must satisfy 0 <= start < end <= 1 (currently {start}..{end})",
-                                    element.id
-                                ),
+                            return Err(CaeError::element_invalid_load_span_satisfy_span_start_end(
+                                element.id.to_string(),
+                                format!("{}", start),
+                                format!("{}", end),
                             ));
                         }
                         let partial = PartialLoad { start, end, load_start: user_start_y, load_end: user_end_y };
@@ -5134,12 +4839,8 @@ fn assemble_with_active(model: &Model, active_elements: Option<&[bool]>) -> Resu
                         None
                     }
                     _ => {
-                        return Err(CaeError::new(
-                            "element/invalid-load-span",
-                            format!(
-                                "element `{}` must declare both the start and the end fraction of a distributed load span",
-                                element.id
-                            ),
+                        return Err(CaeError::element_invalid_load_span_declare_fraction_both_distributed(
+                            element.id.to_string(),
                         ));
                     }
                 };
@@ -5224,12 +4925,8 @@ fn assemble_with_active(model: &Model, active_elements: Option<&[bool]>) -> Resu
             }
             ElementKind::Truss => {
                 if element.distributed_load.is_some() || element.distributed_load_end.is_some() {
-                    return Err(CaeError::new(
-                        "element/distributed-load-requires-beam",
-                        format!(
-                            "element `{}` is a truss element; distributed load w can only be applied to beam elements",
-                            element.id
-                        ),
+                    return Err(CaeError::element_distributed_load_requires_beam_applied_elements_w_beam(
+                        element.id.to_string(),
                     ));
                 }
                 let direction =
@@ -5415,20 +5112,11 @@ fn assemble_with_active(model: &Model, active_elements: Option<&[bool]>) -> Resu
             continue;
         };
         if model.dimension != 2 {
-            return Err(CaeError::new(
-                "capability/not-implemented",
-                format!(
-                    "an inclined support direction on node `{}` is only available in two-dimensional documents",
-                    support.node
-                ),
-            ));
+            return Err(CaeError::capability_not_implemented_support_direction_node_available(support.node.to_string()));
         }
         let norm = (direction[0] * direction[0] + direction[1] * direction[1]).sqrt();
         if !norm.is_finite() || norm <= 0.0 {
-            return Err(CaeError::new(
-                "support/invalid-direction",
-                format!("inclined support direction of node `{}` must be a finite non-zero vector", support.node),
-            ));
+            return Err(CaeError::support_invalid_direction_support_finite_non_zero(support.node.to_string()));
         }
         let (nx, ny) = (direction[0] / norm, direction[1] / norm);
         // Columns are the local axes `n = (nx, ny)` and `t = (-ny, nx)`.
@@ -5461,16 +5149,10 @@ fn resolve_material(model: &Model, element: &Element) -> Result<(f64, f64), CaeE
         element.material.as_ref().and_then(|material| material.youngs_modulus).unwrap_or(model.material.youngs_modulus);
     let area = element.material.as_ref().and_then(|material| material.area).unwrap_or(model.material.area);
     if !positive_finite(youngs_modulus) {
-        return Err(CaeError::new(
-            "material/invalid",
-            format!("E of element `{}` must be a positive finite value", element.id),
-        ));
+        return Err(CaeError::material_invalid_e_value_finite_positive(element.id.to_string()));
     }
     if !positive_finite(area) {
-        return Err(CaeError::new(
-            "material/invalid",
-            format!("A of element `{}` must be a positive finite value", element.id),
-        ));
+        return Err(CaeError::material_invalid_value_finite_positive(element.id.to_string()));
     }
     Ok((youngs_modulus, area))
 }
@@ -5532,24 +5214,15 @@ fn resolve_shear_modulus(model: &Model, youngs_modulus: f64) -> Result<f64, CaeE
         if value.is_finite() && value > 0.0 {
             return Ok(value);
         }
-        return Err(CaeError::new(
-            "material/invalid-shear",
-            format!("material shear modulus must be positive and finite (currently {value})"),
-        ));
+        return Err(CaeError::material_invalid_shear_material_value_shear_modulus(format!("{}", value)));
     }
     let ratio = model.material.poissons_ratio.unwrap_or(0.3);
     if !ratio.is_finite() || ratio <= -1.0 || ratio >= 0.5 {
-        return Err(CaeError::new(
-            "material/invalid-poisson",
-            format!("material Poisson's ratio must be finite and inside (-1, 0.5) (currently {ratio})"),
-        ));
+        return Err(CaeError::material_invalid_poisson(format!("{}", ratio)));
     }
     let value = youngs_modulus / (2.0 * (1.0 + ratio));
     if !value.is_finite() || value <= 0.0 {
-        return Err(CaeError::new(
-            "material/invalid-shear",
-            "the derived shear modulus must be positive and finite; supply an explicit shear modulus",
-        ));
+        return Err(CaeError::material_invalid_shear_derived_supply_explicit_shear());
     }
     Ok(value)
 }
@@ -5565,18 +5238,15 @@ fn frame_local_axes(element: &Element, axis: &[f64; 3]) -> Result<[[f64; 3]; 3],
     let mut reference = match element.orientation_vector {
         Some(vector) => {
             if !vector.iter().all(|value| value.is_finite()) {
-                return Err(CaeError::new("element/invalid-orientation", "orientation vector must be finite"));
+                return Err(CaeError::element_invalid_orientation_finite_vector_orientation());
             }
             let norm = (vector[0] * vector[0] + vector[1] * vector[1] + vector[2] * vector[2]).sqrt();
             if norm <= 0.0 {
-                return Err(CaeError::new("element/invalid-orientation", "orientation vector must not be zero"));
+                return Err(CaeError::element_invalid_orientation_zero_vector_orientation());
             }
             let dot = (vector[0] * axis[0] + vector[1] * axis[1] + vector[2] * axis[2]) / norm;
             if 1.0 - dot * dot < 1e-18 {
-                return Err(CaeError::new(
-                    "element/invalid-orientation",
-                    "orientation vector must not be parallel to the member axis",
-                ));
+                return Err(CaeError::element_invalid_orientation_parallel_member_axis_vector());
             }
             [vector[0] / norm, vector[1] / norm, vector[2] / norm]
         }
@@ -5591,14 +5261,14 @@ fn frame_local_axes(element: &Element, axis: &[f64; 3]) -> Result<[[f64; 3]; 3],
     reference = [reference[0] - dot * axis[0], reference[1] - dot * axis[1], reference[2] - dot * axis[2]];
     let norm = (reference[0] * reference[0] + reference[1] * reference[1] + reference[2] * reference[2]).sqrt();
     if norm <= 0.0 {
-        return Err(CaeError::new("element/invalid-orientation", "orientation vector must not be parallel to the member axis"));
+        return Err(CaeError::element_invalid_orientation_parallel_member_axis_vector());
     }
     let z = [reference[0] / norm, reference[1] / norm, reference[2] / norm];
     // y = z × x
     let y_base = [z[1] * axis[2] - z[2] * axis[1], z[2] * axis[0] - z[0] * axis[2], z[0] * axis[1] - z[1] * axis[0]];
     if let Some(angle) = element.orientation_angle {
         if !angle.is_finite() {
-            return Err(CaeError::new("element/invalid-orientation", "orientation angle must be finite"));
+            return Err(CaeError::element_invalid_orientation_angle_finite_orientation());
         }
         let (cos, sin) = (angle.cos(), angle.sin());
         let y = [cos * y_base[0] + sin * z[0], cos * y_base[1] + sin * z[1], cos * y_base[2] + sin * z[2]];
@@ -5982,12 +5652,16 @@ fn mass_matrix(model: &Model, layout: &Layout) -> Result<Vec<f64>, CaeError> {
     let density = model.material.density;
     let translations = if model.dimension == 3 { 3 } else { 2 };
     for element in &model.elements {
-        let from = model.nodes.iter().position(|node| node.id == element.from).ok_or_else(|| {
-            CaeError::new("element/unknown-node", format!("element `{}` references an unknown node", element.id))
-        })?;
-        let to = model.nodes.iter().position(|node| node.id == element.to).ok_or_else(|| {
-            CaeError::new("element/unknown-node", format!("element `{}` references an unknown node", element.id))
-        })?;
+        let from = model
+            .nodes
+            .iter()
+            .position(|node| node.id == element.from)
+            .ok_or_else(|| CaeError::element_unknown_node_reason5(element.id.to_string()))?;
+        let to = model
+            .nodes
+            .iter()
+            .position(|node| node.id == element.to)
+            .ok_or_else(|| CaeError::element_unknown_node_reason5(element.id.to_string()))?;
         let (_youngs_modulus, area) = resolve_material(model, element)?;
         let delta = [
             model.nodes[to].x - model.nodes[from].x,
@@ -5996,7 +5670,7 @@ fn mass_matrix(model: &Model, layout: &Layout) -> Result<Vec<f64>, CaeError> {
         ];
         let length = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
         if !positive_finite(length) {
-            return Err(CaeError::new("element/zero-length", format!("element `{}` has zero length", element.id)));
+            return Err(CaeError::element_zero_length_zero_length(element.id.to_string()));
         }
         let translational = 0.5 * density * area * length;
         for &node in &[from, to] {
@@ -6007,12 +5681,10 @@ fn mass_matrix(model: &Model, layout: &Layout) -> Result<Vec<f64>, CaeError> {
             }
         }
         if element.kind == ElementKind::Beam {
-            let inertia = element.inertia.filter(|value| positive_finite(*value)).ok_or_else(|| {
-                CaeError::new(
-                    "element/invalid-inertia",
-                    format!("beam element `{}` requires a positive finite inertia", element.id),
-                )
-            })?;
+            let inertia = element
+                .inertia
+                .filter(|value| positive_finite(*value))
+                .ok_or_else(|| CaeError::element_invalid_inertia_beam_finite_inertia_positive(element.id.to_string()))?;
             let rotary = 0.5 * density * inertia * length;
             for &node in &[from, to] {
                 if let Some(dof) = layout.index.get(node * layout.slots + 2).copied().flatten() {
@@ -6516,17 +6188,14 @@ pub struct InfluenceLineSolution {
 
 /// Length of one element computed from its node coordinates.
 fn influence_element_length(model: &Model, id: &str) -> Result<f64, CaeError> {
-    let element = model
-        .elements
-        .iter()
-        .find(|entry| entry.id == id)
-        .ok_or_else(|| CaeError::new("element/unknown-id", format!("unknown element `{id}`")))?;
-    let from = model.node(&element.from).ok_or_else(|| {
-        CaeError::new("element/unknown-node", format!("element `{id}` references unknown node `{}`", element.from))
-    })?;
-    let to = model.node(&element.to).ok_or_else(|| {
-        CaeError::new("element/unknown-node", format!("element `{id}` references unknown node `{}`", element.to))
-    })?;
+    let element =
+        model.elements.iter().find(|entry| entry.id == id).ok_or_else(|| CaeError::element_unknown_id_id(id.to_string()))?;
+    let from = model
+        .node(&element.from)
+        .ok_or_else(|| CaeError::element_unknown_node_reason3(id.to_string(), element.from.to_string()))?;
+    let to = model
+        .node(&element.to)
+        .ok_or_else(|| CaeError::element_unknown_node_reason3(id.to_string(), element.to.to_string()))?;
     Ok(((to.x - from.x).powi(2) + (to.y - from.y).powi(2)).sqrt())
 }
 
@@ -6550,31 +6219,19 @@ pub fn solve_influence_line(
 ) -> Result<InfluenceLineSolution, CaeError> {
     reject_spatial(model, "influence lines")?;
     if points < 2 {
-        return Err(CaeError::new(
-            "analysis/invalid-points",
-            format!("influence line sampling requires at least 2 points, but {points} were requested"),
-        ));
+        return Err(CaeError::analysis_invalid_points_influence_line_sampling_requested(format!("{}", points)));
     }
     let track_index = model
         .elements
         .iter()
         .position(|entry| entry.id == track)
-        .ok_or_else(|| CaeError::new("element/unknown-id", format!("unknown element `{track}`")))?;
+        .ok_or_else(|| CaeError::element_unknown_id_track(track.to_string()))?;
     let track_element = &model.elements[track_index];
     if track_element.kind != ElementKind::Beam {
-        return Err(CaeError::new(
-            "influence/track-not-beam",
-            format!(
-                "influence line track `{track}` must be a beam element, but it is a `{}` element",
-                track_element.kind.as_str()
-            ),
-        ));
+        return Err(CaeError::influence_track_not_beam(track.to_string(), track_element.kind.as_str().to_string()));
     }
     if model.dimension != 2 {
-        return Err(CaeError::new(
-            "capability/not-implemented",
-            "influence line analysis is only implemented for two-dimensional models",
-        ));
+        return Err(CaeError::capability_not_implemented_influence_line_models_two());
     }
     let loaded = !model.loads.is_empty()
         || model.elements.iter().any(|element| {
@@ -6596,19 +6253,16 @@ pub fn solve_influence_line(
             })
         });
     if loaded {
-        return Err(CaeError::new(
-            "influence/loads-present",
-            "influence line analysis requires an unloaded model; the influence line is the response to the moving unit load alone",
-        ));
+        return Err(CaeError::influence_loads_present());
     }
 
     let quantity = match quantity {
         InfluenceQuantity::Reaction { node, component } => {
             if model.node(node).is_none() {
-                return Err(CaeError::new("node/unknown-id", format!("unknown node `{node}`")));
+                return Err(CaeError::node_unknown_id_reason4(node.to_string()));
             }
             if !model.supports.iter().any(|support| support.node == *node) {
-                return Err(CaeError::new("result/no-reaction", format!("node `{node}` has no support reaction")));
+                return Err(CaeError::result_no_reaction(node.to_string()));
             }
             InfluenceQuantity::Reaction { node: node.clone(), component: *component }
         }
@@ -6619,12 +6273,9 @@ pub fn solve_influence_line(
                 .elements
                 .iter()
                 .position(|entry| entry.id == element_id)
-                .ok_or_else(|| CaeError::new("element/unknown-id", format!("unknown element `{element_id}`")))?;
+                .ok_or_else(|| CaeError::element_unknown_id_reason3(element_id.to_string()))?;
             if !position.is_finite() || position < 0.0 || position > 1.0 {
-                return Err(CaeError::new(
-                    "influence/invalid-position",
-                    format!("influence line section position must be finite and within [0, 1] (currently {position})"),
-                ));
+                return Err(CaeError::influence_invalid_position(format!("{}", position)));
             }
             if model.elements[section_index].kind == ElementKind::Truss && *component != SectionComponent::Axial {
                 let name = match component {
@@ -6632,12 +6283,7 @@ pub fn solve_influence_line(
                     SectionComponent::Shear => "shear",
                     SectionComponent::Moment => "moment",
                 };
-                return Err(CaeError::new(
-                    "influence/invalid-component",
-                    format!(
-                        "section component `{name}` is not defined for truss element `{element_id}`; only `axial` is supported"
-                    ),
-                ));
+                return Err(CaeError::influence_invalid_component(name.to_string(), element_id.to_string()));
             }
             InfluenceQuantity::Section { element: Some(element_id.to_string()), position, component: *component }
         }
@@ -6676,7 +6322,7 @@ pub fn solve_influence_line(
                     .reactions
                     .iter()
                     .find(|entry| entry.node == *node)
-                    .ok_or_else(|| CaeError::new("node/unknown-id", format!("unknown node `{node}`")))?;
+                    .ok_or_else(|| CaeError::node_unknown_id_reason4(node.to_string()))?;
                 match component {
                     ReactionComponent::Fx => reaction.fx,
                     ReactionComponent::Fy => reaction.fy,
@@ -6705,7 +6351,7 @@ pub fn solve_influence_line(
                     .elements
                     .iter()
                     .find(|entry| entry.id == evaluated)
-                    .ok_or_else(|| CaeError::new("element/unknown-id", format!("unknown element `{evaluated}`")))?;
+                    .ok_or_else(|| CaeError::element_unknown_id_evaluated(evaluated.to_string()))?;
                 let end = &result.end_forces;
                 match component {
                     SectionComponent::Axial => -end.n1,
@@ -6882,33 +6528,23 @@ fn influence_ordinate(samples: &[InfluenceSample], position: f64) -> f64 {
 /// other load, exactly as for [`solve_influence_line`].
 pub fn solve_influence_line_train(model: &Model, request: &InfluenceTrainRequest) -> Result<InfluenceTrainSolution, CaeError> {
     if request.axles.is_empty() {
-        return Err(CaeError::new("influence/empty-train", "a moving load train requires at least one axle"));
+        return Err(CaeError::influence_empty_train());
     }
     if request.spacings.len() + 1 != request.axles.len() {
-        return Err(CaeError::new(
-            "influence/spacing-mismatch",
-            format!(
-                "a train with {} axles requires exactly {} axle spacings, but {} were given",
-                request.axles.len(),
-                request.axles.len() - 1,
-                request.spacings.len()
-            ),
+        return Err(CaeError::influence_spacing_mismatch(
+            format!("{}", request.axles.len()),
+            format!("{}", request.axles.len() - 1),
+            format!("{}", request.spacings.len()),
         ));
     }
     if request.axles.iter().any(|axle| !axle.is_finite()) {
-        return Err(CaeError::new("influence/invalid-axle-load", "every axle load must be a finite force"));
+        return Err(CaeError::influence_invalid_axle_load());
     }
     if request.spacings.iter().any(|spacing| !spacing.is_finite() || *spacing < 0.0) {
-        return Err(CaeError::new("influence/negative-spacing", "every axle spacing must be finite and non-negative"));
+        return Err(CaeError::influence_negative_spacing());
     }
     if !request.step.is_finite() || request.step <= 0.0 || request.step > 1.0 {
-        return Err(CaeError::new(
-            "influence/invalid-step",
-            format!(
-                "the train sampling step must be finite and within (0, 1] as a fraction of the track length (currently {})",
-                request.step
-            ),
-        ));
+        return Err(CaeError::influence_invalid_step(format!("{}", request.step)));
     }
     let line = solve_influence_line(model, &request.track, &request.quantity, request.direction, request.points)?;
 

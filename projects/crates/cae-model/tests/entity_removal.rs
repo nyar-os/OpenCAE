@@ -27,8 +27,8 @@ fn bar_model() -> Model {
 fn remove_node_rejects_an_element_reference() {
     let mut model = bar_model();
     let error = model.remove_node("n1").expect_err("node is used by an element");
-    assert_eq!(error.code, "node/referenced-by-element");
-    assert!(error.message.contains("e1"), "message: {}", error.message);
+    assert_eq!(error.code(), "node/referenced-by-element");
+    assert!(error.message().contains("e1"), "message: {}", error.message());
     assert!(model.node("n1").is_some());
 
     model.remove_element("e1").expect("remove element");
@@ -46,11 +46,11 @@ fn remove_node_reports_support_and_load_references() {
     model.add_load("n1", Some(1.0), None).expect("load");
 
     let error = model.remove_node("n1").expect_err("support still references the node");
-    assert_eq!(error.code, "node/referenced-by-support");
+    assert_eq!(error.code(), "node/referenced-by-support");
 
     assert!(model.remove_support("n1"));
     let error = model.remove_node("n1").expect_err("load still references the node");
-    assert_eq!(error.code, "node/referenced-by-load");
+    assert_eq!(error.code(), "node/referenced-by-load");
 
     assert!(model.remove_load("n1"));
     model.remove_node("n1").expect("node is unreferenced");
@@ -60,8 +60,8 @@ fn remove_node_reports_support_and_load_references() {
 #[test]
 fn unknown_identifiers_are_rejected() {
     let mut model = bar_model();
-    assert_eq!(model.remove_node("missing").expect_err("unknown node").code, "node/unknown-id");
-    assert_eq!(model.remove_element("missing").expect_err("unknown element").code, "element/unknown-id");
+    assert_eq!(model.remove_node("missing").expect_err("unknown node").code(), "node/unknown-id");
+    assert_eq!(model.remove_element("missing").expect_err("unknown element").code(), "element/unknown-id");
     assert!(!model.remove_support("missing"));
     assert!(!model.remove_load("missing"));
 }
@@ -117,10 +117,10 @@ fn session_reports_missing_entities() {
     let directory = temporary_dir("missing");
     let path = directory.join("model.ocae");
     let mut session = build_session(&path);
-    assert_eq!(session.remove_node("n2").expect_err("referenced node").code, "node/referenced-by-element");
-    assert_eq!(session.remove_element("missing").expect_err("unknown element").code, "element/unknown-id");
-    assert_eq!(session.remove_support("n2").expect_err("no support").code, "support/unknown-support");
-    assert_eq!(session.remove_load("n1").expect_err("no load").code, "load/unknown-load");
+    assert_eq!(session.remove_node("n2").expect_err("referenced node").code(), "node/referenced-by-element");
+    assert_eq!(session.remove_element("missing").expect_err("unknown element").code(), "element/unknown-id");
+    assert_eq!(session.remove_support("n2").expect_err("no support").code(), "support/unknown-support");
+    assert_eq!(session.remove_load("n1").expect_err("no load").code(), "load/unknown-load");
 }
 
 fn build_session(path: &Path) -> OpenCae {

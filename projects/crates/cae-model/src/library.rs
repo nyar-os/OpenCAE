@@ -104,7 +104,7 @@ impl MaterialPreset {
 pub fn material_preset(name: &str) -> Result<MaterialPreset, CaeError> {
     MATERIAL_PRESETS.iter().copied().find(|preset| preset.name == name).ok_or_else(|| {
         let available = MATERIAL_PRESETS.iter().map(|preset| preset.name).collect::<Vec<_>>().join(", ");
-        CaeError::new("material/unknown-preset", format!("unknown material preset `{name}`; valid presets are {available}"))
+        CaeError::material_unknown_preset(name.to_string(), available.to_string())
     })
 }
 
@@ -240,10 +240,10 @@ impl Section {
                 )?;
                 let web_height = depth - 2.0 * flange_thickness;
                 if web_height <= 0.0 {
-                    return Err(invalid_section("i-section flange thickness must be smaller than half the depth"));
+                    return Err(CaeError::material_invalid_section_i_depth_half_flange());
                 }
                 if web_thickness >= flange_width {
-                    return Err(invalid_section("i-section web thickness must be smaller than the flange width"));
+                    return Err(CaeError::material_invalid_section_i_web_width_flange());
                 }
                 Ok(SectionProperties {
                     area: 2.0 * flange_width * flange_thickness + web_height * web_thickness,
@@ -259,9 +259,7 @@ impl Section {
                 let inner_width = width - 2.0 * wall;
                 let inner_height = height - 2.0 * wall;
                 if width <= 2.0 * wall || height <= 2.0 * wall || wall >= width.min(height) / 2.0 {
-                    return Err(invalid_section(
-                        "box section wall thickness must be smaller than half of the width and half of the height",
-                    ));
+                    return Err(CaeError::material_invalid_section_box_wall_height_half());
                 }
                 Ok(SectionProperties {
                     area: width * height - inner_width * inner_height,
@@ -275,7 +273,7 @@ impl Section {
             Self::Tube { outer_diameter, inner_diameter } => {
                 validate_dimensions("tube", &[("outerDiameter", outer_diameter), ("innerDiameter", inner_diameter)])?;
                 if outer_diameter <= inner_diameter {
-                    return Err(invalid_section("tube outer diameter must be greater than its inner diameter"));
+                    return Err(CaeError::material_invalid_section_tube_outer_diameter_greater());
                 }
                 let difference = outer_diameter.powi(4) - inner_diameter.powi(4);
                 Ok(SectionProperties {
@@ -298,10 +296,10 @@ impl Section {
                 )?;
                 let web_height = depth - 2.0 * flange_thickness;
                 if web_height <= 0.0 {
-                    return Err(invalid_section("channel section flange thickness must be smaller than half the depth"));
+                    return Err(CaeError::material_invalid_section_channel_depth_half_flange());
                 }
                 if web_thickness >= flange_width {
-                    return Err(invalid_section("channel section web thickness must be smaller than the flange width"));
+                    return Err(CaeError::material_invalid_section_channel_web_width_flange());
                 }
                 let area = 2.0 * flange_width * flange_thickness + web_height * web_thickness;
                 let centroid_x =
@@ -415,7 +413,7 @@ pub fn library_json(units: Units) -> Result<String, CaeError> {
         ],
     };
     serde_json::to_string_pretty(&library)
-        .map_err(|error| CaeError::new("document/serialize", format!("cannot serialize the library: {error}")))
+        .map_err(|error| CaeError::document_serialize_library_serialize_error(format!("{}", error)))
 }
 
 /// Derived properties of a closed polygon cross-section.
@@ -577,14 +575,13 @@ pub fn i_standard_section_report(
     )?;
     let web_height = height - 2.0 * flange_thickness;
     if web_height <= 0.0 {
-        return Err(invalid_dimensions(format!(
-            "i section flange thickness must be smaller than half the height (tf={flange_thickness}, h={height})"
-        )));
+        return Err(CaeError::section_invalid_dimensions_i_tf_half_flange(
+            format!("{}", flange_thickness),
+            format!("{}", height),
+        ));
     }
     if web_thickness >= flange_width {
-        return Err(invalid_dimensions(format!(
-            "i section web thickness must be smaller than the flange width (tw={web_thickness}, b={flange_width})"
-        )));
+        return Err(CaeError::section_invalid_dimensions_i_web_tw_b(format!("{}", web_thickness), format!("{}", flange_width)));
     }
     let area = 2.0 * flange_width * flange_thickness + web_height * web_thickness;
     let ix = (flange_width * height.powi(3) - (flange_width - web_thickness) * web_height.powi(3)) / 12.0;
@@ -612,9 +609,11 @@ pub fn tube_standard_section_report(
 ) -> Result<StandardSectionReport, CaeError> {
     validate_standard_dimensions("tube", &[("height", height), ("width", width), ("thickness", wall)])?;
     if wall >= width.min(height) / 2.0 {
-        return Err(invalid_dimensions(format!(
-            "rectangular tube wall thickness must be smaller than half of the width and half of the height (t={wall}, b={width}, h={height})"
-        )));
+        return Err(CaeError::section_invalid_dimensions_rectangular_tube_wall_half(
+            format!("{}", wall),
+            format!("{}", width),
+            format!("{}", height),
+        ));
     }
     let inner_width = width - 2.0 * wall;
     let inner_height = height - 2.0 * wall;
@@ -654,14 +653,16 @@ pub fn channel_standard_section_report(
     )?;
     let web_height = height - 2.0 * flange_thickness;
     if web_height <= 0.0 {
-        return Err(invalid_dimensions(format!(
-            "channel section flange thickness must be smaller than half the height (tf={flange_thickness}, h={height})"
-        )));
+        return Err(CaeError::section_invalid_dimensions_channel_tf_half_flange(
+            format!("{}", flange_thickness),
+            format!("{}", height),
+        ));
     }
     if web_thickness >= flange_width {
-        return Err(invalid_dimensions(format!(
-            "channel section web thickness must be smaller than the flange width (tw={web_thickness}, b={flange_width})"
-        )));
+        return Err(CaeError::section_invalid_dimensions_channel_web_tw_b(
+            format!("{}", web_thickness),
+            format!("{}", flange_width),
+        ));
     }
     let area = 2.0 * flange_width * flange_thickness + web_height * web_thickness;
     let centroid_x = (2.0 * flange_width * flange_thickness * (flange_width / 2.0)
@@ -696,9 +697,11 @@ pub fn channel_standard_section_report(
 pub fn angle_section_report(height: f64, width: f64, thickness: f64, units: Units) -> Result<StandardSectionReport, CaeError> {
     validate_standard_dimensions("angle", &[("height", height), ("width", width), ("thickness", thickness)])?;
     if thickness >= height.min(width) {
-        return Err(invalid_dimensions(format!(
-            "angle section thickness must be smaller than the height and the width (t={thickness}, h={height}, w={width})"
-        )));
+        return Err(CaeError::section_invalid_dimensions_angle_w_height_width(
+            format!("{}", thickness),
+            format!("{}", height),
+            format!("{}", width),
+        ));
     }
     let vertical_height = height - thickness;
     let horizontal_area = width * thickness;
@@ -750,14 +753,13 @@ pub fn t_section_report(
         &[("height", height), ("width", width), ("webThickness", web_thickness), ("flangeThickness", flange_thickness)],
     )?;
     if flange_thickness >= height {
-        return Err(invalid_dimensions(format!(
-            "t section flange thickness must be smaller than the height (tf={flange_thickness}, h={height})"
-        )));
+        return Err(CaeError::section_invalid_dimensions_tf_t_flange_height(
+            format!("{}", flange_thickness),
+            format!("{}", height),
+        ));
     }
     if web_thickness >= width {
-        return Err(invalid_dimensions(format!(
-            "t section web thickness must be smaller than the flange width (tw={web_thickness}, b={width})"
-        )));
+        return Err(CaeError::section_invalid_dimensions_web_tw_b_t(format!("{}", web_thickness), format!("{}", width)));
     }
     let web_height = height - flange_thickness;
     let flange_area = width * flange_thickness;
@@ -857,14 +859,10 @@ pub fn triangle_section_report(side: f64, units: Units) -> Result<StandardSectio
 pub fn z_section_report(height: f64, width: f64, thickness: f64, units: Units) -> Result<StandardSectionReport, CaeError> {
     validate_standard_dimensions("z", &[("height", height), ("width", width), ("thickness", thickness)])?;
     if thickness >= width {
-        return Err(invalid_dimensions(format!(
-            "z section thickness must be smaller than the width (t={thickness}, w={width})"
-        )));
+        return Err(CaeError::section_invalid_dimensions_z_w_width_t(format!("{}", thickness), format!("{}", width)));
     }
     if 2.0 * thickness >= height {
-        return Err(invalid_dimensions(format!(
-            "z section thickness must be smaller than half the height (t={thickness}, h={height})"
-        )));
+        return Err(CaeError::section_invalid_dimensions_z_half_height_t(format!("{}", thickness), format!("{}", height)));
     }
     let flange_length = width / 2.0 + thickness / 2.0;
     let web_height = height - 2.0 * thickness;
@@ -945,26 +943,29 @@ pub fn principal_section_report(ix: f64, iy: f64, ixy: f64, units: Units) -> Res
 
 fn validate_second_moments(ix: f64, iy: f64, ixy: f64) -> Result<(), CaeError> {
     if !ix.is_finite() || !iy.is_finite() || !ixy.is_finite() {
-        return Err(invalid_second_moments(format!("section second moments must be finite (ix={ix}, iy={iy}, ixy={ixy})")));
+        return Err(CaeError::section_invalid_second_moments_finite_ixy_section_second(
+            format!("{}", ix),
+            format!("{}", iy),
+            format!("{}", ixy),
+        ));
     }
     if ix <= 0.0 || iy <= 0.0 {
-        return Err(invalid_second_moments(format!(
-            "section second moments `ix` and `iy` must be positive (ix={ix}, iy={iy})"
-        )));
+        return Err(CaeError::section_invalid_second_moments_positive_section_second_moments(
+            format!("{}", ix),
+            format!("{}", iy),
+        ));
     }
     let product = ix * iy;
     let tolerance = 1e-12 * product.max(1.0);
     if product - ixy * ixy < -tolerance {
-        return Err(invalid_second_moments(format!(
-            "section second moments are not positive semidefinite: ix*iy - ixy^2 = {} must be non-negative (ix={ix}, iy={iy}, ixy={ixy})",
-            product - ixy * ixy
-        )));
+        return Err(CaeError::section_invalid_second_moments_semidefinite_non_negative_positive(
+            format!("{}", product - ixy * ixy),
+            format!("{}", ix),
+            format!("{}", iy),
+            format!("{}", ixy),
+        ));
     }
     Ok(())
-}
-
-fn invalid_second_moments(message: impl Into<String>) -> CaeError {
-    CaeError::new("section/invalid-second-moments", message)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -997,32 +998,24 @@ fn standard_section_report(
 fn validate_standard_dimensions(shape: &str, dimensions: &[(&str, f64)]) -> Result<(), CaeError> {
     for (name, value) in dimensions {
         if !value.is_finite() || *value <= 0.0 {
-            return Err(invalid_dimensions(format!(
-                "{shape} section `{name}` must be positive and finite (currently {value})"
-            )));
+            return Err(CaeError::section_invalid_dimensions_shape_name_positive_finite(
+                shape.to_string(),
+                name.to_string(),
+                format!("{}", value),
+            ));
         }
     }
     Ok(())
 }
 
-fn invalid_dimensions(message: impl Into<String>) -> CaeError {
-    CaeError::new("section/invalid-dimensions", message)
-}
-
 /// Validates a vertex list and returns it de-duplicated and counter-clockwise.
 fn normalize_polygon(vertices: &[(f64, f64)]) -> Result<Vec<(f64, f64)>, CaeError> {
     if vertices.len() < 3 {
-        return Err(CaeError::new(
-            "section/polygon-too-few-vertices",
-            format!("a polygon section needs at least 3 vertices, got {}", vertices.len()),
-        ));
+        return Err(CaeError::section_polygon_too_few_vertices(format!("{}", vertices.len())));
     }
     for (x, y) in vertices {
         if !x.is_finite() || !y.is_finite() {
-            return Err(CaeError::new(
-                "section/invalid-polygon",
-                format!("polygon vertex ({x}, {y}) must have finite coordinates"),
-            ));
+            return Err(CaeError::section_invalid_polygon(format!("{}", x), format!("{}", y)));
         }
     }
     let mut points = vertices.to_vec();
@@ -1039,24 +1032,15 @@ fn normalize_polygon(vertices: &[(f64, f64)]) -> Result<Vec<(f64, f64)>, CaeErro
         deduped.pop();
     }
     if deduped.len() < 3 {
-        return Err(CaeError::new(
-            "section/polygon-degenerate",
-            format!("a polygon section needs at least 3 distinct vertices, got {}", deduped.len()),
-        ));
+        return Err(CaeError::section_polygon_degenerate_needs_distinct_vertices_got(format!("{}", deduped.len())));
     }
     if polygon_self_intersects(&deduped) {
-        return Err(CaeError::new(
-            "section/polygon-self-intersecting",
-            "polygon section edges intersect; the vertex list must form a simple closed polygon",
-        ));
+        return Err(CaeError::section_polygon_self_intersecting());
     }
     let signed_area = polygon_signed_area(&deduped);
     let extent = polygon_extent(&deduped);
     if extent <= 0.0 || signed_area.abs() <= 1e-12 * extent * extent {
-        return Err(CaeError::new(
-            "section/polygon-degenerate",
-            format!("polygon section area is too small to compute section properties (signed area {signed_area})"),
-        ));
+        return Err(CaeError::section_polygon_degenerate_area_too_small_compute(format!("{}", signed_area)));
     }
     if signed_area < 0.0 {
         deduped.reverse();
@@ -1134,12 +1118,12 @@ fn point_on_segment(start: (f64, f64), end: (f64, f64), point: (f64, f64)) -> bo
 fn validate_dimensions(shape: &str, dimensions: &[(&str, f64)]) -> Result<(), CaeError> {
     for (name, value) in dimensions {
         if !value.is_finite() || *value <= 0.0 {
-            return Err(invalid_section(format!("{shape} section `{name}` must be positive and finite (currently {value})")));
+            return Err(CaeError::material_invalid_section_shape_name_positive_finite(
+                shape.to_string(),
+                name.to_string(),
+                format!("{}", value),
+            ));
         }
     }
     Ok(())
-}
-
-fn invalid_section(message: impl Into<String>) -> CaeError {
-    CaeError::new("material/invalid-section", message)
 }

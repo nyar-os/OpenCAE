@@ -160,10 +160,7 @@ impl FromStr for ExportFormat {
             "svg" => Ok(Self::Svg),
             "pdf" => Ok(Self::Pdf),
             "inp" | "abaqus" | "step" | "stp" => Err(not_implemented(&format!("`{value}` format export"))),
-            other => Err(CaeError::new(
-                "cli/unknown-format",
-                format!("unknown export format `{other}`; only csv, vtk, md, html, svg or pdf is supported"),
-            )),
+            other => Err(CaeError::cli_unknown_format(other.to_string())),
         }
     }
 }
@@ -313,16 +310,13 @@ impl OpenCae {
     /// file, and makes it the open document of this session.
     pub fn create(&mut self, path: &Path, options: OpenCaeOptions) -> Result<DocumentSummary, CaeError> {
         if path.exists() {
-            return Err(CaeError::new(
-                "file/exists",
-                format!("file `{}` already exists; delete it or choose another path", path.display()),
-            ));
+            return Err(CaeError::file_exists(format!("{}", path.display())));
         }
         let options = self.defaults.merged_with(options);
         let units = options.units.unwrap_or(Units::Millimeter);
         let dimension = options.dimension.unwrap_or(2);
         if dimension != 2 && dimension != 3 {
-            return Err(CaeError::new("document/dimension", format!("document dimension must be 2 or 3, but is {dimension}")));
+            return Err(CaeError::document_dimension(format!("{}", dimension)));
         }
         let model = Model::new_with_dimension(units, dimension);
         model.save_atomic(path)?;
@@ -350,10 +344,7 @@ impl OpenCae {
     /// unrepresented feature; an error carries the input line number.
     pub fn import_abaqus(&mut self, source: &Path, target: &Path, units: Option<Units>) -> Result<ImportReport, CaeError> {
         if target.exists() {
-            return Err(CaeError::new(
-                "file/exists",
-                format!("file `{}` already exists; delete it or choose another path", target.display()),
-            ));
+            return Err(CaeError::file_exists(format!("{}", target.display())));
         }
         let units = units.or(self.defaults.units).unwrap_or(Units::Millimeter);
         let imported = import_abaqus_file(source, units)?;
@@ -796,10 +787,7 @@ impl OpenCae {
     /// At least one of `dx`, `dy` or `dz` must constrain a degree of freedom.
     pub fn add_support(&mut self, node: &str, dx: bool, dy: bool, dz: bool) -> Result<DocumentSummary, CaeError> {
         if !dx && !dy && !dz {
-            return Err(CaeError::new(
-                "support/no-freedom",
-                "specify at least one of dx, dy or dz; otherwise the support constrains no degree of freedom",
-            ));
+            return Err(CaeError::support_no_freedom_dx_dy_dz_support());
         }
         self.edit(|model| model.add_support_3d(node, dx, dy, dz))
     }
@@ -817,10 +805,7 @@ impl OpenCae {
         rz: bool,
     ) -> Result<DocumentSummary, CaeError> {
         if !dx && !dy && !dz && !rz {
-            return Err(CaeError::new(
-                "support/no-freedom",
-                "specify at least one of dx, dy, dz or rz; otherwise the support constrains no degree of freedom",
-            ));
+            return Err(CaeError::support_no_freedom_dx_dy_dz_rz());
         }
         self.edit(|model| model.add_support_full(node, dx, dy, dz, rz))
     }
@@ -843,10 +828,7 @@ impl OpenCae {
         rz: bool,
     ) -> Result<DocumentSummary, CaeError> {
         if !dx && !dy && !dz && !rx && !ry && !rz {
-            return Err(CaeError::new(
-                "support/no-freedom",
-                "specify at least one of dx, dy, dz, rx, ry or rz; otherwise the support constrains no degree of freedom",
-            ));
+            return Err(CaeError::support_no_freedom_rx_ry_dx_dy());
         }
         self.edit(|model| model.add_support_frame(node, dx, dy, dz, rx, ry, rz))
     }
@@ -876,10 +858,7 @@ impl OpenCae {
         kr: Option<f64>,
     ) -> Result<DocumentSummary, CaeError> {
         if kx.is_none() && ky.is_none() && kz.is_none() && kr.is_none() {
-            return Err(CaeError::new(
-                "support/no-freedom",
-                "specify at least one of kx, ky, kz or kr; otherwise the spring carries no stiffness",
-            ));
+            return Err(CaeError::support_no_freedom_kx_ky_kz_kr());
         }
         self.edit(|model| model.set_spring(node, kx, ky, kz, kr))
     }
@@ -899,10 +878,7 @@ impl OpenCae {
         rz: Option<f64>,
     ) -> Result<DocumentSummary, CaeError> {
         if ux.is_none() && uy.is_none() && uz.is_none() && rz.is_none() {
-            return Err(CaeError::new(
-                "support/no-freedom",
-                "specify at least one of ux, uy, uz or rz; otherwise no displacement is prescribed",
-            ));
+            return Err(CaeError::support_no_freedom_ux_uy_uz_displacement());
         }
         self.edit(|model| model.prescribe_displacement(node, ux, uy, uz, rz))
     }
@@ -967,14 +943,11 @@ impl OpenCae {
     ///
     /// A missing pattern is rejected with `pattern/unknown-pattern`.
     pub fn remove_pattern(&mut self, name: &str) -> Result<DocumentSummary, CaeError> {
-        self.edit(|model| {
-            if model.remove_pattern(name) {
-                Ok(())
-            }
-            else {
-                Err(CaeError::new("pattern/unknown-pattern", format!("no load pattern `{name}` exists")))
-            }
-        })
+        self.edit(
+            |model| {
+                if model.remove_pattern(name) { Ok(()) } else { Err(CaeError::pattern_unknown_pattern(name.to_string())) }
+            },
+        )
     }
 
     /// Removes one nodal load entry from a load pattern and saves the document.
@@ -986,7 +959,7 @@ impl OpenCae {
                 Ok(())
             }
             else {
-                Err(CaeError::new("load/unknown-load", format!("load pattern `{pattern}` has no load entry for node `{node}`")))
+                Err(CaeError::load_unknown_load_pattern_load_entry_node(pattern.to_string(), node.to_string()))
             }
         })
     }
@@ -1074,14 +1047,11 @@ impl OpenCae {
     /// A node without a support entry is rejected with
     /// `support/unknown-support`.
     pub fn remove_support(&mut self, node: &str) -> Result<DocumentSummary, CaeError> {
-        self.edit(|model| {
-            if model.remove_support(node) {
-                Ok(())
-            }
-            else {
-                Err(CaeError::new("support/unknown-support", format!("node `{node}` has no support entry to remove")))
-            }
-        })
+        self.edit(
+            |model| {
+                if model.remove_support(node) { Ok(()) } else { Err(CaeError::support_unknown_support(node.to_string())) }
+            },
+        )
     }
 
     /// Removes the concentrated load entry of a node and saves the document.
@@ -1093,7 +1063,7 @@ impl OpenCae {
                 Ok(())
             }
             else {
-                Err(CaeError::new("load/unknown-load", format!("node `{node}` has no load entry to remove")))
+                Err(CaeError::load_unknown_load_remove_node_load_entry(node.to_string()))
             }
         })
     }
@@ -1113,7 +1083,7 @@ impl OpenCae {
         let solution = solve(model)?;
         if let Some(path) = out {
             let json = serde_json::to_string_pretty(&solution)
-                .map_err(|error| CaeError::new("document/serialize", format!("cannot serialize result: {error}")))?;
+                .map_err(|error| CaeError::document_serialize_result_serialize_error(format!("{}", error)))?;
             write_atomic(path, &json)?;
         }
         Ok(solution)
@@ -1128,7 +1098,7 @@ impl OpenCae {
         let heat = solve_heat(model)?;
         if let Some(path) = out {
             let json = serde_json::to_string_pretty(&heat)
-                .map_err(|error| CaeError::new("document/serialize", format!("cannot serialize heat result: {error}")))?;
+                .map_err(|error| CaeError::document_serialize_heat_result_serialize_error(format!("{}", error)))?;
             write_atomic(path, &json)?;
         }
         Ok(heat)
@@ -1143,7 +1113,7 @@ impl OpenCae {
         let modal = solve_modal(model, modes)?;
         if let Some(path) = out {
             let json = serde_json::to_string_pretty(&modal)
-                .map_err(|error| CaeError::new("document/serialize", format!("cannot serialize modal result: {error}")))?;
+                .map_err(|error| CaeError::document_serialize_modal_result_serialize_error(format!("{}", error)))?;
             write_atomic(path, &json)?;
         }
         Ok(modal)
@@ -1159,7 +1129,7 @@ impl OpenCae {
         let buckling = solve_buckling(model, modes)?;
         if let Some(path) = out {
             let json = serde_json::to_string_pretty(&buckling)
-                .map_err(|error| CaeError::new("document/serialize", format!("cannot serialize buckling result: {error}")))?;
+                .map_err(|error| CaeError::document_serialize_buckling_result_serialize_error(format!("{}", error)))?;
             write_atomic(path, &json)?;
         }
         Ok(buckling)
@@ -1179,9 +1149,8 @@ impl OpenCae {
         let model = &self.current()?.model;
         let result = solve_buckling_combinations(model, &model.combinations, modes)?;
         if let Some(path) = out {
-            let json = serde_json::to_string_pretty(&result).map_err(|error| {
-                CaeError::new("document/serialize", format!("cannot serialize buckling combination result: {error}"))
-            })?;
+            let json = serde_json::to_string_pretty(&result)
+                .map_err(|error| CaeError::document_serialize_buckling_combination_result_serialize(format!("{}", error)))?;
             write_atomic(path, &json)?;
         }
         Ok(result)
@@ -1195,9 +1164,8 @@ impl OpenCae {
         let model = &self.current()?.model;
         let forces = solve_internal_forces(model, stations)?;
         if let Some(path) = out {
-            let json = serde_json::to_string_pretty(&forces).map_err(|error| {
-                CaeError::new("document/serialize", format!("cannot serialize internal force result: {error}"))
-            })?;
+            let json = serde_json::to_string_pretty(&forces)
+                .map_err(|error| CaeError::document_serialize_internal_force_result_serialize(format!("{}", error)))?;
             write_atomic(path, &json)?;
         }
         Ok(forces)
@@ -1210,7 +1178,7 @@ impl OpenCae {
         let summary = self.solve(None)?.reaction_summary;
         if let Some(path) = out {
             let json = serde_json::to_string_pretty(&summary)
-                .map_err(|error| CaeError::new("document/serialize", format!("cannot serialize reaction summary: {error}")))?;
+                .map_err(|error| CaeError::document_serialize_reaction_summary_serialize_error(format!("{}", error)))?;
             write_atomic(path, &json)?;
         }
         Ok(summary)
@@ -1222,11 +1190,7 @@ impl OpenCae {
     /// `result/unknown-node`.
     pub fn node_displacement(&self, id: &str) -> Result<NodeDisplacement, CaeError> {
         let solution = self.solve(None)?;
-        solution
-            .nodes
-            .into_iter()
-            .find(|node| node.id == id)
-            .ok_or_else(|| CaeError::new("result/unknown-node", format!("the solution has no node `{id}`")))
+        solution.nodes.into_iter().find(|node| node.id == id).ok_or_else(|| CaeError::result_unknown_node(id.to_string()))
     }
 
     /// Returns the solved member result of one element by identifier.
@@ -1240,7 +1204,7 @@ impl OpenCae {
             .elements
             .into_iter()
             .find(|element| element.id == id)
-            .ok_or_else(|| CaeError::new("result/unknown-element", format!("the solution has no element `{id}`")))
+            .ok_or_else(|| CaeError::result_unknown_element(id.to_string()))
     }
 
     /// Returns the support reaction of one node by identifier.
@@ -1252,7 +1216,7 @@ impl OpenCae {
             .supports
             .into_iter()
             .find(|support| support.node == node)
-            .ok_or_else(|| CaeError::new("result/no-reaction", format!("node `{node}` has no support reaction")))
+            .ok_or_else(|| CaeError::result_no_reaction(node.to_string()))
     }
 
     /// Recovers extreme-fibre stresses from the sampled internal forces.
@@ -1263,7 +1227,7 @@ impl OpenCae {
         let stresses = solve_stress(model, stations)?;
         if let Some(path) = out {
             let json = serde_json::to_string_pretty(&stresses)
-                .map_err(|error| CaeError::new("document/serialize", format!("cannot serialize stress result: {error}")))?;
+                .map_err(|error| CaeError::document_serialize_stress_result_serialize_error(format!("{}", error)))?;
             write_atomic(path, &json)?;
         }
         Ok(stresses)
@@ -1278,7 +1242,7 @@ impl OpenCae {
         let deflections = solve_deflection(model, stations)?;
         if let Some(path) = out {
             let json = serde_json::to_string_pretty(&deflections)
-                .map_err(|error| CaeError::new("document/serialize", format!("cannot serialize deflection result: {error}")))?;
+                .map_err(|error| CaeError::document_serialize_deflection_result_serialize_error(format!("{}", error)))?;
             write_atomic(path, &json)?;
         }
         Ok(deflections)
@@ -1299,9 +1263,8 @@ impl OpenCae {
         let model = &self.current()?.model;
         let solution = solve_influence_line(model, track, quantity, direction, points)?;
         if let Some(path) = out {
-            let json = serde_json::to_string_pretty(&solution).map_err(|error| {
-                CaeError::new("document/serialize", format!("cannot serialize influence line result: {error}"))
-            })?;
+            let json = serde_json::to_string_pretty(&solution)
+                .map_err(|error| CaeError::document_serialize_influence_line_result_serialize(format!("{}", error)))?;
             write_atomic(path, &json)?;
         }
         Ok(solution)
@@ -1320,9 +1283,8 @@ impl OpenCae {
         let model = &self.current()?.model;
         let solution = solve_influence_line_train(model, request)?;
         if let Some(path) = out {
-            let json = serde_json::to_string_pretty(&solution).map_err(|error| {
-                CaeError::new("document/serialize", format!("cannot serialize influence line train result: {error}"))
-            })?;
+            let json = serde_json::to_string_pretty(&solution)
+                .map_err(|error| CaeError::document_serialize_train_influence_line_result(format!("{}", error)))?;
             write_atomic(path, &json)?;
         }
         Ok(solution)
@@ -1335,9 +1297,8 @@ impl OpenCae {
         let model = &self.current()?.model;
         let stresses = solve_nodal_stress(model, stations)?;
         if let Some(path) = out {
-            let json = serde_json::to_string_pretty(&stresses).map_err(|error| {
-                CaeError::new("document/serialize", format!("cannot serialize nodal stress result: {error}"))
-            })?;
+            let json = serde_json::to_string_pretty(&stresses)
+                .map_err(|error| CaeError::document_serialize_nodal_stress_result_serialize(format!("{}", error)))?;
             write_atomic(path, &json)?;
         }
         Ok(stresses)
@@ -1351,7 +1312,7 @@ impl OpenCae {
         let summary = summarize_load_cases(model)?;
         if let Some(path) = out {
             let json = serde_json::to_string_pretty(&summary)
-                .map_err(|error| CaeError::new("document/serialize", format!("cannot serialize load-case summary: {error}")))?;
+                .map_err(|error| CaeError::document_serialize_load_case_summary_serialize(format!("{}", error)))?;
             write_atomic(path, &json)?;
         }
         Ok(summary)
@@ -1365,7 +1326,7 @@ impl OpenCae {
         let summary = summarize_model(&self.current()?.model)?;
         if let Some(path) = out {
             let json = serde_json::to_string_pretty(&summary)
-                .map_err(|error| CaeError::new("document/serialize", format!("cannot serialize model summary: {error}")))?;
+                .map_err(|error| CaeError::document_serialize_model_summary_serialize_error(format!("{}", error)))?;
             write_atomic(path, &json)?;
         }
         Ok(summary)
@@ -1379,9 +1340,8 @@ impl OpenCae {
         let model = &self.current()?.model;
         let combinations = solve_combinations(model, &model.combinations)?;
         if let Some(path) = out {
-            let json = serde_json::to_string_pretty(&combinations).map_err(|error| {
-                CaeError::new("document/serialize", format!("cannot serialize combination result: {error}"))
-            })?;
+            let json = serde_json::to_string_pretty(&combinations)
+                .map_err(|error| CaeError::document_serialize_combination_result_serialize_error(format!("{}", error)))?;
             write_atomic(path, &json)?;
         }
         Ok(combinations)
@@ -1400,7 +1360,7 @@ impl OpenCae {
         let envelope = solve_envelope(model)?;
         if let Some(path) = out {
             let json = serde_json::to_string_pretty(&envelope)
-                .map_err(|error| CaeError::new("document/serialize", format!("cannot serialize envelope report: {error}")))?;
+                .map_err(|error| CaeError::document_serialize_envelope_report_serialize_error(format!("{}", error)))?;
             write_atomic(path, &json)?;
         }
         if let Some(path) = csv {
@@ -1427,9 +1387,8 @@ impl OpenCae {
         let model = &self.current()?.model;
         let result = solve_response_spectrum(model, modes, axis, spectrum, combination, damping)?;
         if let Some(path) = out {
-            let json = serde_json::to_string_pretty(&result).map_err(|error| {
-                CaeError::new("document/serialize", format!("cannot serialize response-spectrum result: {error}"))
-            })?;
+            let json = serde_json::to_string_pretty(&result)
+                .map_err(|error| CaeError::document_serialize_spectrum_response_result_serialize(format!("{}", error)))?;
             write_atomic(path, &json)?;
         }
         Ok(result)
@@ -1454,9 +1413,8 @@ impl OpenCae {
         let model = &self.current()?.model;
         let result = solve_frequency_response(model, modes, axis, damping_ratio, start_hz, end_hz, points)?;
         if let Some(path) = out {
-            let json = serde_json::to_string_pretty(&result).map_err(|error| {
-                CaeError::new("document/serialize", format!("cannot serialize frequency-response result: {error}"))
-            })?;
+            let json = serde_json::to_string_pretty(&result)
+                .map_err(|error| CaeError::document_serialize_frequency_response_result_serialize(format!("{}", error)))?;
             write_atomic(path, &json)?;
         }
         Ok(result)
@@ -1474,9 +1432,8 @@ impl OpenCae {
         let model = &self.current()?.model;
         let result = solve_construction_stages(model, stages)?;
         if let Some(path) = out {
-            let json = serde_json::to_string_pretty(&result).map_err(|error| {
-                CaeError::new("document/serialize", format!("cannot serialize construction-stage result: {error}"))
-            })?;
+            let json = serde_json::to_string_pretty(&result)
+                .map_err(|error| CaeError::document_serialize_construction_stage_result_serialize(format!("{}", error)))?;
             write_atomic(path, &json)?;
         }
         Ok(result)
@@ -1499,7 +1456,7 @@ impl OpenCae {
         let result = solve_nonlinear(model, increments, max_iterations, tolerance)?;
         if let Some(path) = out {
             let json = serde_json::to_string_pretty(&result)
-                .map_err(|error| CaeError::new("document/serialize", format!("cannot serialize nonlinear result: {error}")))?;
+                .map_err(|error| CaeError::document_serialize_nonlinear_result_serialize_error(format!("{}", error)))?;
             write_atomic(path, &json)?;
         }
         Ok(result)
@@ -1520,9 +1477,8 @@ impl OpenCae {
         let model = &self.current()?.model;
         let result = solve_tension_only(model, max_iterations, tolerance)?;
         if let Some(path) = out {
-            let json = serde_json::to_string_pretty(&result).map_err(|error| {
-                CaeError::new("document/serialize", format!("cannot serialize tension-only result: {error}"))
-            })?;
+            let json = serde_json::to_string_pretty(&result)
+                .map_err(|error| CaeError::document_serialize_tension_result_serialize_error(format!("{}", error)))?;
             write_atomic(path, &json)?;
         }
         Ok(result)
@@ -1536,7 +1492,7 @@ impl OpenCae {
         let matrices = solve_matrices(model)?;
         if let Some(path) = out {
             let json = serde_json::to_string_pretty(&matrices)
-                .map_err(|error| CaeError::new("document/serialize", format!("cannot serialize matrix report: {error}")))?;
+                .map_err(|error| CaeError::document_serialize_matrix_report_serialize_error(format!("{}", error)))?;
             write_atomic(path, &json)?;
         }
         Ok(matrices)
@@ -1565,22 +1521,13 @@ impl OpenCae {
         options: ExportOptions,
     ) -> Result<ExportReport, CaeError> {
         if options.contour.is_some() && !matches!(format, ExportFormat::Svg | ExportFormat::Pdf) {
-            return Err(CaeError::new(
-                "export/invalid-contour",
-                format!("the contour option only applies to SVG and PDF export, not `{}`", format.as_str()),
-            ));
+            return Err(CaeError::export_invalid_contour_option_applies_svg_pdf(format.as_str().to_string()));
         }
         if options.drawing.is_some() && !matches!(format, ExportFormat::Svg | ExportFormat::Pdf) {
-            return Err(CaeError::new(
-                "export/invalid-drawing",
-                format!("the drawing option only applies to SVG and PDF export, not `{}`", format.as_str()),
-            ));
+            return Err(CaeError::export_invalid_drawing_option_applies_pdf_svg(format.as_str().to_string()));
         }
         if options.drawing.is_some() && options.contour.is_some() {
-            return Err(CaeError::new(
-                "export/invalid-drawing",
-                "the drawing and contour options cannot be combined in one SVG export",
-            ));
+            return Err(CaeError::export_invalid_drawing_contour_options_combined_svg());
         }
         let model = &self.current()?.model;
         let solution = solve(model)?;
@@ -1634,10 +1581,7 @@ impl OpenCae {
                 let scale = match options.scale {
                     Some(scale) if scale.is_finite() && scale > 0.0 => scale,
                     Some(scale) => {
-                        return Err(CaeError::new(
-                            "export/invalid-scale",
-                            format!("the deformed-shape scale must be a finite positive number, but is {scale}"),
-                        ));
+                        return Err(CaeError::export_invalid_scale(format!("{}", scale)));
                     }
                     None => auto_deformation_scale(model, &solution),
                 };
@@ -1708,15 +1652,11 @@ impl OpenCae {
     }
 
     fn current(&self) -> Result<&Document, CaeError> {
-        self.document
-            .as_ref()
-            .ok_or_else(|| CaeError::new("session/no-document", "this session has no open document; call create or open first"))
+        self.document.as_ref().ok_or_else(CaeError::session_no_document)
     }
 
     fn current_mut(&mut self) -> Result<&mut Document, CaeError> {
-        self.document
-            .as_mut()
-            .ok_or_else(|| CaeError::new("session/no-document", "this session has no open document; call create or open first"))
+        self.document.as_mut().ok_or_else(CaeError::session_no_document)
     }
 
     fn edit<F>(&mut self, work: F) -> Result<DocumentSummary, CaeError>
@@ -1739,11 +1679,12 @@ fn positive_density(model: &Model) -> bool {
 fn write_atomic_bytes(path: &Path, contents: &[u8]) -> Result<(), CaeError> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     if !parent.as_os_str().is_empty() {
-        fs::create_dir_all(parent)
-            .map_err(|error| CaeError::new("io/write", format!("cannot create directory `{}`: {error}", parent.display())))?;
+        fs::create_dir_all(parent).map_err(|error| {
+            CaeError::io_write_create_directory_error(format!("{}", parent.display()), format!("{}", error))
+        })?;
     }
     boost_session::save_atomic(path, contents)
-        .map_err(|error| CaeError::new("io/write", format!("cannot write `{}`: {error}", path.display())))
+        .map_err(|error| CaeError::io_write_write_error(format!("{}", path.display()), format!("{}", error)))
 }
 
 /// Stable error for a capability this build does not implement.
@@ -1751,10 +1692,5 @@ fn write_atomic_bytes(path: &Path, contents: &[u8]) -> Result<(), CaeError> {
 /// The code is always `capability/not-implemented`, which the CLI maps to exit
 /// code `2`.
 pub fn not_implemented(feature: &str) -> CaeError {
-    CaeError::new(
-        "capability/not-implemented",
-        format!(
-            "{feature} is not implemented; this build supports 2D truss/beam, 3D truss, linear static, modal, self-weight and linear buckling analysis (truss2d/beam2d/truss3d/modal/buckling)"
-        ),
-    )
+    CaeError::capability_not_implemented_build_modal_self_weight(feature.to_string())
 }

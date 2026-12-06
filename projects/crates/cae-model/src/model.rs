@@ -43,9 +43,7 @@ impl FromStr for Units {
         match value {
             "mm" => Ok(Self::Millimeter),
             "m" => Ok(Self::Meter),
-            other => {
-                Err(CaeError::new("cli/invalid-units", format!("unsupported units `{other}`; valid values are `mm` or `m`")))
-            }
+            other => Err(CaeError::cli_invalid_units(other.to_string())),
         }
     }
 }
@@ -247,10 +245,7 @@ impl FromStr for ElementKind {
             "truss" => Ok(Self::Truss),
             "beam" => Ok(Self::Beam),
             "beam3d" => Ok(Self::Beam3D),
-            other => Err(CaeError::new(
-                "cli/invalid-option",
-                format!("unknown element type `{other}`; valid values are `truss`, `beam` or `beam3d`"),
-            )),
+            other => Err(CaeError::cli_invalid_option(other.to_string())),
         }
     }
 }
@@ -877,19 +872,19 @@ impl Model {
 
     /// Parses a document from JSON text.
     pub fn parse_json(text: &str) -> Result<Self, CaeError> {
-        serde_json::from_str(text).map_err(|error| CaeError::new("document/parse", format!("cannot parse .ocae JSON: {error}")))
+        serde_json::from_str(text).map_err(|error| CaeError::document_parse(format!("{}", error)))
     }
 
     /// Serialises the document as pretty-printed JSON.
     pub fn to_json_pretty(&self) -> Result<String, CaeError> {
         serde_json::to_string_pretty(self)
-            .map_err(|error| CaeError::new("document/serialize", format!("cannot serialize document: {error}")))
+            .map_err(|error| CaeError::document_serialize_document_serialize_error(format!("{}", error)))
     }
 
     /// Reads and parses an `.ocae` file.
     pub fn load(path: &Path) -> Result<Self, CaeError> {
         let text = std::fs::read_to_string(path)
-            .map_err(|error| CaeError::new("io/read", format!("cannot read `{}`: {error}", path.display())))?;
+            .map_err(|error| CaeError::io_read(format!("{}", path.display()), format!("{}", error)))?;
         Self::parse_json(&text)
     }
 
@@ -916,12 +911,10 @@ impl Model {
     pub fn add_node_3d(&mut self, id: impl Into<String>, x: f64, y: f64, z: f64) -> Result<(), CaeError> {
         let id = id.into();
         if self.node(&id).is_some() {
-            return Err(CaeError::new("node/duplicate-id", format!("node `{id}` already exists")));
+            return Err(CaeError::node_duplicate_id(id.to_string()));
         }
         if self.dimension != 3 && z != 0.0 {
-            return Err(dimension_mismatch(format!(
-                "a two-dimensional document cannot add node `{id}` with z={z}; set dimension to 3 first"
-            )));
+            return Err(CaeError::document_dimension_mismatch_add_id_z_set(id.to_string(), format!("{}", z)));
         }
         self.nodes.push(Node { id, x, y, z, mass: 0.0, temperature: None, heat: 0.0 });
         self.bump_revision();
@@ -935,13 +928,10 @@ impl Model {
     /// with `node/invalid-mass` before the document is modified.
     pub fn set_node_mass(&mut self, id: &str, mass: f64) -> Result<(), CaeError> {
         if self.node(id).is_none() {
-            return Err(CaeError::new("node/unknown-id", format!("unknown node `{id}`")));
+            return Err(CaeError::node_unknown_id_id_node(id.to_string()));
         }
         if !mass.is_finite() || mass < 0.0 {
-            return Err(CaeError::new(
-                "node/invalid-mass",
-                format!("mass of node `{id}` must be finite and non-negative (currently {mass})"),
-            ));
+            return Err(CaeError::node_invalid_mass_id_mass_node_finite(id.to_string(), format!("{}", mass)));
         }
         let node = self.nodes.iter_mut().find(|node| node.id == id).expect("node was looked up above");
         node.mass = mass;
@@ -957,10 +947,10 @@ impl Model {
     /// with `node/invalid-temperature` before the document is modified.
     pub fn set_node_temperature(&mut self, id: &str, temperature: Option<f64>) -> Result<(), CaeError> {
         if self.node(id).is_none() {
-            return Err(CaeError::new("node/unknown-id", format!("unknown node `{id}`")));
+            return Err(CaeError::node_unknown_id_id_node(id.to_string()));
         }
         if temperature.is_some_and(|value| !value.is_finite()) {
-            return Err(CaeError::new("node/invalid-temperature", format!("fixed temperature of node `{id}` must be finite")));
+            return Err(CaeError::node_invalid_temperature_id_fixed_temperature_node(id.to_string()));
         }
         let node = self.nodes.iter_mut().find(|node| node.id == id).expect("node was looked up above");
         node.temperature = temperature;
@@ -976,13 +966,10 @@ impl Model {
     /// with `load/invalid-heat` before the document is modified.
     pub fn set_node_heat(&mut self, id: &str, heat: f64) -> Result<(), CaeError> {
         if self.node(id).is_none() {
-            return Err(CaeError::new("node/unknown-id", format!("unknown node `{id}`")));
+            return Err(CaeError::node_unknown_id_id_node(id.to_string()));
         }
         if !heat.is_finite() {
-            return Err(CaeError::new(
-                "load/invalid-heat",
-                format!("heat flow of node `{id}` must be finite (currently {heat})"),
-            ));
+            return Err(CaeError::load_invalid_heat_id_heat_flow_node(id.to_string(), format!("{}", heat)));
         }
         let node = self.nodes.iter_mut().find(|node| node.id == id).expect("node was looked up above");
         node.heat = heat;
@@ -1001,25 +988,22 @@ impl Model {
     /// `element/zero-length` before the document is modified.
     pub fn update_node(&mut self, id: &str, x: Option<f64>, y: Option<f64>, z: Option<f64>) -> Result<(), CaeError> {
         if x.is_none() && y.is_none() && z.is_none() {
-            return Err(CaeError::new(
-                "node/invalid-coordinate",
-                format!("node `{id}` needs at least one of x, y or z to move"),
-            ));
+            return Err(CaeError::node_invalid_coordinate_needs_move_id_x(id.to_string()));
         }
-        let node = self.node(id).ok_or_else(|| CaeError::new("node/unknown-id", format!("unknown node `{id}`")))?;
+        let node = self.node(id).ok_or_else(|| CaeError::node_unknown_id_id_node(id.to_string()))?;
         let x = x.unwrap_or(node.x);
         let y = y.unwrap_or(node.y);
         let z = z.unwrap_or(node.z);
         if !x.is_finite() || !y.is_finite() || !z.is_finite() {
-            return Err(CaeError::new(
-                "node/invalid-coordinate",
-                format!("coordinates of node `{id}` must be finite (x={x}, y={y}, z={z})"),
+            return Err(CaeError::node_invalid_coordinate_coordinates_id_finite_x(
+                id.to_string(),
+                format!("{}", x),
+                format!("{}", y),
+                format!("{}", z),
             ));
         }
         if self.dimension != 3 && z != 0.0 {
-            return Err(dimension_mismatch(format!(
-                "a two-dimensional document cannot move node `{id}` to z={z}; set dimension to 3 first"
-            )));
+            return Err(CaeError::document_dimension_mismatch_move_id_z_set(id.to_string(), format!("{}", z)));
         }
         for element in &self.elements {
             if element.from != id && element.to != id {
@@ -1028,9 +1012,9 @@ impl Model {
             let other = if element.from == id { &element.to } else { &element.from };
             if let Some(other) = self.node(other) {
                 if other.x == x && other.y == y && other.z == z {
-                    return Err(CaeError::new(
-                        "element/zero-length",
-                        format!("moving node `{id}` would collapse element `{}` to zero length", element.id),
+                    return Err(CaeError::element_zero_length_moving_node_would_collapse(
+                        id.to_string(),
+                        element.id.to_string(),
                     ));
                 }
             }
@@ -1101,59 +1085,39 @@ impl Model {
         let from = from.into();
         let to = to.into();
         if self.elements.iter().any(|element| element.id == id) {
-            return Err(CaeError::new("element/duplicate-id", format!("element `{id}` already exists")));
+            return Err(CaeError::element_duplicate_id(id.to_string()));
         }
         if from == to {
-            return Err(CaeError::new(
-                "element/degenerate",
-                format!("element `{id}` must not have identical start and end nodes"),
-            ));
+            return Err(CaeError::element_degenerate_id_identical_start_end(id.to_string()));
         }
         let start = self
             .node(&from)
-            .ok_or_else(|| CaeError::new("element/unknown-node", format!("element `{id}` references unknown node `{from}`")))?;
-        let end = self
-            .node(&to)
-            .ok_or_else(|| CaeError::new("element/unknown-node", format!("element `{id}` references unknown node `{to}`")))?;
+            .ok_or_else(|| CaeError::element_unknown_node_id_references_node(id.to_string(), from.to_string()))?;
+        let end = self.node(&to).ok_or_else(|| CaeError::element_unknown_node_reason2(id.to_string(), to.to_string()))?;
         if start.x == end.x && start.y == end.y && start.z == end.z {
-            return Err(CaeError::new("element/zero-length", format!("element `{id}` has zero length")));
+            return Err(CaeError::element_zero_length_id_zero_length(id.to_string()));
         }
         match kind {
             ElementKind::Beam => {
                 if self.dimension != 2 {
-                    return Err(CaeError::new(
-                        "capability/not-implemented",
-                        format!(
-                            "kind `beam` is the two-dimensional beam formulation; use `beam3d` for spatial frame members in a dimension=3 document (element `{id}`)"
-                        ),
-                    ));
+                    return Err(CaeError::capability_not_implemented_kind_formulation_spatial_frame(id.to_string()));
                 }
                 let usable_inertia = match inertia {
                     Some(value) => positive_finite(value),
                     None => self.section_inertia().is_some_and(positive_finite),
                 };
                 if !usable_inertia {
-                    return Err(CaeError::new(
-                        "element/invalid-inertia",
-                        match inertia {
-                            Some(value) => {
-                                format!("beam element `{id}` inertia must be positive and finite (currently {value})")
-                            }
-                            None => format!(
-                                "beam element `{id}` requires an explicit positive inertia or a material section that provides one"
-                            ),
-                        },
-                    ));
+                    return Err(match inertia {
+                        Some(value) => {
+                            CaeError::element_invalid_inertia_value_beam_id_inertia(id.to_string(), format!("{}", value))
+                        }
+                        None => CaeError::element_invalid_inertia_explicit_beam_material_section(id.to_string()),
+                    });
                 }
             }
             ElementKind::Truss => {
                 if distributed_load.is_some() || distributed_load_end.is_some() {
-                    return Err(CaeError::new(
-                        "element/distributed-load-requires-beam",
-                        format!(
-                            "element `{id}` is a truss element and cannot carry distributed load w; use a beam element instead"
-                        ),
-                    ));
+                    return Err(CaeError::element_distributed_load_requires_beam_instead_id_carry_w(id.to_string()));
                 }
             }
             ElementKind::Beam3D => {
@@ -1177,10 +1141,7 @@ impl Model {
         if distributed_load.is_some_and(|value| !value.is_finite())
             || distributed_load_end.is_some_and(|value| !value.is_finite())
         {
-            return Err(CaeError::new(
-                "element/invalid-distributed-load",
-                format!("distributed load w of element `{id}` must be finite"),
-            ));
+            return Err(CaeError::element_invalid_distributed_load_w_id_distributed_load(id.to_string()));
         }
         self.elements.push(Element {
             id,
@@ -1248,94 +1209,57 @@ impl Model {
         let from = from.into();
         let to = to.into();
         if self.elements.iter().any(|element| element.id == id) {
-            return Err(CaeError::new("element/duplicate-id", format!("element `{id}` already exists")));
+            return Err(CaeError::element_duplicate_id(id.to_string()));
         }
         if from == to {
-            return Err(CaeError::new(
-                "element/degenerate",
-                format!("element `{id}` must not have identical start and end nodes"),
-            ));
+            return Err(CaeError::element_degenerate_id_identical_start_end(id.to_string()));
         }
         let start = self
             .node(&from)
-            .ok_or_else(|| CaeError::new("element/unknown-node", format!("element `{id}` references unknown node `{from}`")))?;
-        let end = self
-            .node(&to)
-            .ok_or_else(|| CaeError::new("element/unknown-node", format!("element `{id}` references unknown node `{to}`")))?;
+            .ok_or_else(|| CaeError::element_unknown_node_id_references_node(id.to_string(), from.to_string()))?;
+        let end = self.node(&to).ok_or_else(|| CaeError::element_unknown_node_reason2(id.to_string(), to.to_string()))?;
         if start.x == end.x && start.y == end.y && start.z == end.z {
-            return Err(CaeError::new("element/zero-length", format!("element `{id}` has zero length")));
+            return Err(CaeError::element_zero_length_id_zero_length(id.to_string()));
         }
         if self.dimension != 3 {
-            return Err(CaeError::new(
-                "document/dimension-mismatch",
-                format!("element `{id}` uses beam3d and therefore requires a dimension=3 document"),
-            ));
+            return Err(CaeError::document_dimension_mismatch_uses_therefore_beam3d_id(id.to_string()));
         }
         let section = self.material.section.and_then(|section| section.properties().ok());
         let strong = inertia.or(section.as_ref().map(|properties| properties.inertia_strong));
         if !strong.is_some_and(positive_finite) {
-            return Err(CaeError::new(
-                "element/invalid-inertia",
-                match inertia {
-                    Some(value) => {
-                        format!("beam3d element `{id}` inertia must be positive and finite (currently {value})")
-                    }
-                    None => format!(
-                        "beam3d element `{id}` requires an explicit positive inertia or a material section that provides one"
-                    ),
-                },
-            ));
+            return Err(match inertia {
+                Some(value) => CaeError::element_invalid_inertia_value_beam3d_id_inertia(id.to_string(), format!("{}", value)),
+                None => CaeError::element_invalid_inertia_explicit_material_section_provides(id.to_string()),
+            });
         }
         if inertia_weak.is_some_and(|value| !positive_finite(value)) {
-            return Err(CaeError::new(
-                "element/invalid-inertia",
-                format!("beam3d element `{id}` inertiaWeak must be positive and finite"),
-            ));
+            return Err(CaeError::element_invalid_inertia_inertiaweak_beam3d_id_finite(id.to_string()));
         }
         let torsion_constant = torsion.or(section.as_ref().map(|properties| properties.torsion_constant));
         if !torsion_constant.is_some_and(positive_finite) {
-            return Err(CaeError::new(
-                "element/invalid-torsion",
-                match torsion {
-                    Some(value) => {
-                        format!("beam3d element `{id}` torsion constant J must be positive and finite (currently {value})")
-                    }
-                    None => format!(
-                        "beam3d element `{id}` requires an explicit positive torsion constant J or a material section that provides one"
-                    ),
-                },
-            ));
+            return Err(match torsion {
+                Some(value) => CaeError::element_invalid_torsion_value_id_finite_beam3d(id.to_string(), format!("{}", value)),
+                None => CaeError::element_invalid_torsion_explicit_id_material_section(id.to_string()),
+            });
         }
         if let Some(vector) = orientation_vector {
             if !vector.iter().all(|value| value.is_finite()) {
-                return Err(CaeError::new(
-                    "element/invalid-orientation",
-                    format!("orientation vector of element `{id}` must be finite"),
-                ));
+                return Err(CaeError::element_invalid_orientation_id_finite_vector_orientation(id.to_string()));
             }
             let norm = (vector[0] * vector[0] + vector[1] * vector[1] + vector[2] * vector[2]).sqrt();
             if norm <= 0.0 {
-                return Err(CaeError::new(
-                    "element/invalid-orientation",
-                    format!("orientation vector of element `{id}` must not be zero"),
-                ));
+                return Err(CaeError::element_invalid_orientation_zero_id_vector_orientation(id.to_string()));
             }
             let length = (end.x - start.x).hypot(end.y - start.y).hypot(end.z - start.z);
             let axis = [(end.x - start.x) / length, (end.y - start.y) / length, (end.z - start.z) / length];
             let dot = (vector[0] * axis[0] + vector[1] * axis[1] + vector[2] * axis[2]) / norm;
             let perpendicular = (1.0 - dot * dot).max(0.0).sqrt();
             if perpendicular < 1e-9 {
-                return Err(CaeError::new(
-                    "element/invalid-orientation",
-                    format!("orientation vector of element `{id}` must not be parallel to the member axis"),
-                ));
+                return Err(CaeError::element_invalid_orientation_parallel_member_axis_id(id.to_string()));
             }
         }
         if orientation_angle.is_some_and(|value| !value.is_finite()) {
-            return Err(CaeError::new(
-                "element/invalid-orientation",
-                format!("orientation angle of element `{id}` must be finite"),
-            ));
+            return Err(CaeError::element_invalid_orientation_angle_id_finite_orientation(id.to_string()));
         }
         for (name, value) in [
             ("w", distributed_load),
@@ -1344,9 +1268,9 @@ impl Model {
             ("wzEnd", distributed_load_z_end),
         ] {
             if value.is_some_and(|value| !value.is_finite()) {
-                return Err(CaeError::new(
-                    "element/invalid-distributed-load",
-                    format!("distributed load {name} of element `{id}` must be finite"),
+                return Err(CaeError::element_invalid_distributed_load_name_id_distributed_load(
+                    name.to_string(),
+                    id.to_string(),
                 ));
             }
         }
@@ -1388,32 +1312,24 @@ impl Model {
     /// `element/zero-length`.
     pub fn update_element_endpoints(&mut self, id: &str, from: Option<&str>, to: Option<&str>) -> Result<(), CaeError> {
         if from.is_none() && to.is_none() {
-            return Err(CaeError::new(
-                "element/degenerate",
-                format!("element `{id}` needs at least one of `from` or `to` to reconnect"),
-            ));
+            return Err(CaeError::element_degenerate_needs_reconnect_id(id.to_string()));
         }
         let index = self
             .elements
             .iter()
             .position(|element| element.id == id)
-            .ok_or_else(|| CaeError::new("element/unknown-id", format!("unknown element `{id}`")))?;
+            .ok_or_else(|| CaeError::element_unknown_id_id(id.to_string()))?;
         let from = from.map(str::to_string).unwrap_or_else(|| self.elements[index].from.clone());
         let to = to.map(str::to_string).unwrap_or_else(|| self.elements[index].to.clone());
         if from == to {
-            return Err(CaeError::new(
-                "element/degenerate",
-                format!("element `{id}` must not have identical start and end nodes"),
-            ));
+            return Err(CaeError::element_degenerate_id_identical_start_end(id.to_string()));
         }
         let start = self
             .node(&from)
-            .ok_or_else(|| CaeError::new("element/unknown-node", format!("element `{id}` references unknown node `{from}`")))?;
-        let end = self
-            .node(&to)
-            .ok_or_else(|| CaeError::new("element/unknown-node", format!("element `{id}` references unknown node `{to}`")))?;
+            .ok_or_else(|| CaeError::element_unknown_node_id_references_node(id.to_string(), from.to_string()))?;
+        let end = self.node(&to).ok_or_else(|| CaeError::element_unknown_node_reason2(id.to_string(), to.to_string()))?;
         if start.x == end.x && start.y == end.y && start.z == end.z {
-            return Err(CaeError::new("element/zero-length", format!("element `{id}` has zero length")));
+            return Err(CaeError::element_zero_length_id_zero_length(id.to_string()));
         }
         self.elements[index].from = from;
         self.elements[index].to = to;
@@ -1454,52 +1370,35 @@ impl Model {
             && !update.clear_load
             && !update.clear_temperature
         {
-            return Err(CaeError::new(
-                "session/argument-invalid",
-                format!("element `{id}` update needs at least one of the endpoint, load, temperature or convection values"),
-            ));
+            return Err(CaeError::session_argument_invalid_update_needs_endpoint_convection(id.to_string()));
         }
         if update.clear_load && has_load_value {
-            return Err(CaeError::new(
-                "session/argument-invalid",
-                format!("element `{id}` cannot combine `clear_load` with a distributed load value"),
-            ));
+            return Err(CaeError::session_argument_invalid_distributed_combine_clear_load(id.to_string()));
         }
         if update.clear_temperature && has_temperature_value {
-            return Err(CaeError::new(
-                "session/argument-invalid",
-                format!("element `{id}` cannot combine `clear_temperature` with a temperature value"),
-            ));
+            return Err(CaeError::session_argument_invalid_combine_clear_temperature_value(id.to_string()));
         }
         if update.distributed_load_from.is_some() != update.distributed_load_to.is_some() {
-            return Err(CaeError::new(
-                "element/invalid-load-span",
-                format!("element `{id}` needs both `distributed_load_from` and `distributed_load_to`, or neither"),
-            ));
+            return Err(CaeError::element_invalid_load_span_needs_neither_id_both(id.to_string()));
         }
         let index = self
             .elements
             .iter()
             .position(|element| element.id == id)
-            .ok_or_else(|| CaeError::new("element/unknown-id", format!("unknown element `{id}`")))?;
+            .ok_or_else(|| CaeError::element_unknown_id_id(id.to_string()))?;
         let mut element = self.elements[index].clone();
         if has_endpoint {
             let from = update.from.clone().unwrap_or_else(|| element.from.clone());
             let to = update.to.clone().unwrap_or_else(|| element.to.clone());
             if from == to {
-                return Err(CaeError::new(
-                    "element/degenerate",
-                    format!("element `{id}` must not have identical start and end nodes"),
-                ));
+                return Err(CaeError::element_degenerate_id_identical_start_end(id.to_string()));
             }
-            let start = self.node(&from).ok_or_else(|| {
-                CaeError::new("element/unknown-node", format!("element `{id}` references unknown node `{from}`"))
-            })?;
-            let end = self.node(&to).ok_or_else(|| {
-                CaeError::new("element/unknown-node", format!("element `{id}` references unknown node `{to}`"))
-            })?;
+            let start = self
+                .node(&from)
+                .ok_or_else(|| CaeError::element_unknown_node_id_references_node(id.to_string(), from.to_string()))?;
+            let end = self.node(&to).ok_or_else(|| CaeError::element_unknown_node_reason2(id.to_string(), to.to_string()))?;
             if start.x == end.x && start.y == end.y && start.z == end.z {
-                return Err(CaeError::new("element/zero-length", format!("element `{id}` has zero length")));
+                return Err(CaeError::element_zero_length_id_zero_length(id.to_string()));
             }
             element.from = from;
             element.to = to;
@@ -1514,19 +1413,11 @@ impl Model {
             if update.distributed_load.is_some_and(|value| !value.is_finite())
                 || update.distributed_load_end.is_some_and(|value| !value.is_finite())
             {
-                return Err(CaeError::new(
-                    "element/invalid-distributed-load",
-                    format!("distributed load w of element `{id}` must be finite"),
-                ));
+                return Err(CaeError::element_invalid_distributed_load_w_id_distributed_load(id.to_string()));
             }
             if (update.distributed_load.is_some() || update.distributed_load_end.is_some()) && element.kind != ElementKind::Beam
             {
-                return Err(CaeError::new(
-                    "element/distributed-load-requires-beam",
-                    format!(
-                        "element `{id}` is a truss element and cannot carry distributed load w; use a beam element instead"
-                    ),
-                ));
+                return Err(CaeError::element_distributed_load_requires_beam_instead_id_carry_w(id.to_string()));
             }
             if let Some(value) = update.distributed_load {
                 element.distributed_load = Some(value);
@@ -1537,22 +1428,17 @@ impl Model {
             }
             if let (Some(start), Some(end)) = (update.distributed_load_from, update.distributed_load_to) {
                 if !start.is_finite() || !end.is_finite() || start < 0.0 || end > 1.0 || start >= end {
-                    return Err(CaeError::new(
-                        "element/invalid-load-span",
-                        format!("load span of element `{id}` must satisfy 0 <= start < end <= 1 (currently {start}..{end})"),
+                    return Err(CaeError::element_invalid_load_span_id_satisfy_span_start(
+                        id.to_string(),
+                        format!("{}", start),
+                        format!("{}", end),
                     ));
                 }
                 if element.kind != ElementKind::Beam {
-                    return Err(CaeError::new(
-                        "element/distributed-load-requires-beam",
-                        format!("element `{id}` is a truss element and cannot carry a distributed load span"),
-                    ));
+                    return Err(CaeError::element_distributed_load_requires_beam_span_id_carry_truss(id.to_string()));
                 }
                 if element.distributed_load.is_none() {
-                    return Err(CaeError::new(
-                        "element/missing-distributed-load",
-                        format!("element `{id}` must declare a distributed load before its span can be limited"),
-                    ));
+                    return Err(CaeError::element_missing_distributed_load(id.to_string()));
                 }
                 element.distributed_load_from = Some(start);
                 element.distributed_load_to = Some(end);
@@ -1564,45 +1450,31 @@ impl Model {
         }
         else {
             if update.temperature.is_some_and(|value| !value.is_finite()) {
-                return Err(CaeError::new(
-                    "element/invalid-temperature",
-                    format!("temperature change of element `{id}` must be finite"),
-                ));
+                return Err(CaeError::element_invalid_temperature(id.to_string()));
             }
             if let Some(value) = update.temperature {
                 element.temperature = Some(value);
             }
             if update.temperature_gradient.is_some_and(|value| !value.is_finite()) {
-                return Err(CaeError::new(
-                    "element/invalid-temperature-gradient",
-                    format!("temperature gradient of element `{id}` must be finite"),
-                ));
+                return Err(CaeError::element_invalid_temperature_gradient_id_temperature_gradient_finite(id.to_string()));
             }
             if let Some(value) = update.temperature_gradient {
                 if element.kind != ElementKind::Beam {
-                    return Err(CaeError::new(
-                        "element/gradient-requires-beam",
-                        format!(
-                            "element `{id}` is a truss element and cannot carry a temperature gradient; use a beam element"
-                        ),
-                    ));
+                    return Err(CaeError::element_gradient_requires_beam_id_truss_carry_gradient(id.to_string()));
                 }
                 element.temperature_gradient = Some(value);
             }
         }
         if update.convection.is_some_and(|value| !positive_finite(value)) {
-            return Err(CaeError::new(
-                "heat/invalid-convection",
-                format!(
-                    "convection coefficient of element `{id}` must be positive and finite (currently {:?})",
-                    update.convection
-                ),
+            return Err(CaeError::heat_invalid_convection_id_convection_coefficient_positive(
+                id.to_string(),
+                format!("{:?}", update.convection),
             ));
         }
         if update.perimeter.is_some_and(|value| !positive_finite(value)) {
-            return Err(CaeError::new(
-                "heat/invalid-perimeter",
-                format!("perimeter of element `{id}` must be positive and finite (currently {:?})", update.perimeter),
+            return Err(CaeError::heat_invalid_perimeter_id_perimeter_positive_finite(
+                id.to_string(),
+                format!("{:?}", update.perimeter),
             ));
         }
         if let Some(value) = update.convection {
@@ -1634,57 +1506,41 @@ impl Model {
     /// `element/split-unsupported-load`. Nodal loads and supports are untouched.
     pub fn split_element(&mut self, id: &str, at: f64) -> Result<ElementSplit, CaeError> {
         if !at.is_finite() || at <= 0.0 || at >= 1.0 {
-            return Err(CaeError::new(
-                "element/invalid-fraction",
-                format!("split fraction of element `{id}` must be finite and strictly between 0 and 1 (currently {at})"),
-            ));
+            return Err(CaeError::element_invalid_fraction_split_fraction_strictly_between(id.to_string(), format!("{}", at)));
         }
         let index = self
             .elements
             .iter()
             .position(|element| element.id == id)
-            .ok_or_else(|| CaeError::new("element/unknown-id", format!("unknown element `{id}`")))?;
+            .ok_or_else(|| CaeError::element_unknown_id_id(id.to_string()))?;
         let original = self.elements[index].clone();
         if original.distributed_load_from.is_some() || original.distributed_load_to.is_some() {
-            return Err(CaeError::new(
-                "element/split-unsupported-load",
-                format!("element `{id}` carries a partial-span distributed load that cannot be split losslessly"),
-            ));
+            return Err(CaeError::element_split_unsupported_load_partial_span_distributed_load(id.to_string()));
         }
         if let Some(end) = original.distributed_load_end {
             if end != original.distributed_load.unwrap_or(0.0) {
-                return Err(CaeError::new(
-                    "element/split-unsupported-load",
-                    format!("element `{id}` carries a linearly varying distributed load that cannot be split losslessly"),
-                ));
+                return Err(CaeError::element_split_unsupported_load_linearly_varying_distributed_load(id.to_string()));
             }
         }
         if original.temperature_gradient.is_some() {
-            return Err(CaeError::new(
-                "element/split-unsupported-load",
-                format!("element `{id}` carries a through-depth temperature gradient that cannot be split losslessly"),
-            ));
+            return Err(CaeError::element_split_unsupported_load_through_depth_temperature_gradient(id.to_string()));
         }
-        let start = self.node(&original.from).map(|node| (node.x, node.y, node.z)).ok_or_else(|| {
-            CaeError::new("element/unknown-node", format!("element `{id}` references unknown node `{}`", original.from))
-        })?;
-        let end = self.node(&original.to).map(|node| (node.x, node.y, node.z)).ok_or_else(|| {
-            CaeError::new("element/unknown-node", format!("element `{id}` references unknown node `{}`", original.to))
-        })?;
+        let start = self
+            .node(&original.from)
+            .map(|node| (node.x, node.y, node.z))
+            .ok_or_else(|| CaeError::element_unknown_node_reason3(id.to_string(), original.from.to_string()))?;
+        let end = self
+            .node(&original.to)
+            .map(|node| (node.x, node.y, node.z))
+            .ok_or_else(|| CaeError::element_unknown_node_reason3(id.to_string(), original.to.to_string()))?;
         let x = start.0 + at * (end.0 - start.0);
         let y = start.1 + at * (end.1 - start.1);
         let z = start.2 + at * (end.2 - start.2);
         if !x.is_finite() || !y.is_finite() || !z.is_finite() {
-            return Err(CaeError::new(
-                "element/invalid-fraction",
-                format!("splitting element `{id}` at {at} does not produce finite coordinates"),
-            ));
+            return Err(CaeError::element_invalid_fraction_splitting_produce_coordinates_id(id.to_string(), format!("{}", at)));
         }
         if (x, y, z) == start || (x, y, z) == end {
-            return Err(CaeError::new(
-                "element/zero-length",
-                format!("splitting element `{id}` at {at} would collapse a segment to zero length"),
-            ));
+            return Err(CaeError::element_zero_length_splitting_segment_would_collapse(id.to_string(), format!("{}", at)));
         }
         let existing = self.nodes.iter().find(|node| node.x == x && node.y == y && node.z == z).map(|node| node.id.clone());
         let (node_id, reused_node) = match existing {
@@ -1745,37 +1601,26 @@ impl Model {
     /// is touched, so an invalid section never reaches the file.
     pub fn set_material_data(&mut self, material: Material) -> Result<(), CaeError> {
         if !positive_finite(material.youngs_modulus) || !positive_finite(material.area) {
-            return Err(CaeError::new(
-                "material/invalid",
-                format!(
-                    "E and A of material `{}` must be positive (currently E={}, A={})",
-                    material.name, material.youngs_modulus, material.area
-                ),
+            return Err(CaeError::material_invalid_material_e_positive(
+                material.name.to_string(),
+                format!("{}", material.youngs_modulus),
+                format!("{}", material.area),
             ));
         }
         if !material.density.is_finite() || material.density < 0.0 {
-            return Err(CaeError::new(
-                "material/invalid-density",
-                format!("material density must be finite and non-negative (currently {})", material.density),
-            ));
+            return Err(CaeError::material_invalid_density_material_finite_non_negative(format!("{}", material.density)));
         }
         if material.allowable_stress.is_some_and(|value| !positive_finite(value)) {
-            return Err(CaeError::new(
-                "material/invalid-allowable-stress",
-                format!("allowable stress must be positive and finite (currently {:?})", material.allowable_stress),
-            ));
+            return Err(CaeError::material_invalid_allowable_stress(format!("{:?}", material.allowable_stress)));
         }
         if material.alpha.is_some_and(|value| !value.is_finite()) {
-            return Err(CaeError::new(
-                "material/invalid-alpha",
-                format!("coefficient of thermal expansion alpha must be finite (currently {:?})", material.alpha),
-            ));
+            return Err(CaeError::material_invalid_alpha(format!("{:?}", material.alpha)));
         }
         if material.conductivity.is_some_and(|value| !positive_finite(value)) {
-            return Err(CaeError::new(
-                "material/invalid-conductivity",
-                format!("thermal conductivity must be positive and finite (currently {:?})", material.conductivity),
-            ));
+            return Err(CaeError::material_invalid_conductivity_thermal_conductivity_positive_finite(format!(
+                "{:?}",
+                material.conductivity
+            )));
         }
         if let Some(section) = material.section {
             section.properties()?;
@@ -1809,16 +1654,13 @@ impl Model {
     /// thermal load again, so the element returns to the isothermal state.
     pub fn set_element_temperature(&mut self, id: &str, temperature: Option<f64>) -> Result<(), CaeError> {
         if temperature.is_some_and(|value| !value.is_finite()) {
-            return Err(CaeError::new(
-                "element/invalid-temperature",
-                format!("temperature change of element `{id}` must be finite"),
-            ));
+            return Err(CaeError::element_invalid_temperature(id.to_string()));
         }
         let element = self
             .elements
             .iter_mut()
             .find(|element| element.id == id)
-            .ok_or_else(|| CaeError::new("element/unknown-id", format!("unknown element `{id}`")))?;
+            .ok_or_else(|| CaeError::element_unknown_id_id(id.to_string()))?;
         element.temperature = temperature;
         self.bump_revision();
         Ok(())
@@ -1835,16 +1677,13 @@ impl Model {
     /// succeeds.
     pub fn set_element_convection(&mut self, id: &str, convection: Option<f64>) -> Result<(), CaeError> {
         if convection.is_some_and(|value| !positive_finite(value)) {
-            return Err(CaeError::new(
-                "heat/invalid-convection",
-                format!("convection coefficient of element `{id}` must be positive and finite (currently {convection:?})"),
-            ));
+            return Err(CaeError::heat_invalid_convection_reason2(id.to_string(), format!("{:?}", convection)));
         }
         let element = self
             .elements
             .iter_mut()
             .find(|element| element.id == id)
-            .ok_or_else(|| CaeError::new("element/unknown-id", format!("unknown element `{id}`")))?;
+            .ok_or_else(|| CaeError::element_unknown_id_id(id.to_string()))?;
         element.convection = convection;
         self.bump_revision();
         Ok(())
@@ -1858,16 +1697,13 @@ impl Model {
     /// `element/unknown-id`.
     pub fn set_element_perimeter(&mut self, id: &str, perimeter: Option<f64>) -> Result<(), CaeError> {
         if perimeter.is_some_and(|value| !positive_finite(value)) {
-            return Err(CaeError::new(
-                "heat/invalid-perimeter",
-                format!("perimeter of element `{id}` must be positive and finite (currently {perimeter:?})"),
-            ));
+            return Err(CaeError::heat_invalid_perimeter_reason2(id.to_string(), format!("{:?}", perimeter)));
         }
         let element = self
             .elements
             .iter_mut()
             .find(|element| element.id == id)
-            .ok_or_else(|| CaeError::new("element/unknown-id", format!("unknown element `{id}`")))?;
+            .ok_or_else(|| CaeError::element_unknown_id_id(id.to_string()))?;
         element.perimeter = perimeter;
         self.bump_revision();
         Ok(())
@@ -1880,10 +1716,7 @@ impl Model {
     /// `heat/invalid-ambient`.
     pub fn set_ambient_temperature(&mut self, temperature: Option<f64>) -> Result<(), CaeError> {
         if temperature.is_some_and(|value| !value.is_finite()) {
-            return Err(CaeError::new(
-                "heat/invalid-ambient",
-                format!("ambient temperature must be finite (currently {temperature:?})"),
-            ));
+            return Err(CaeError::heat_invalid_ambient_ambient_temperature_finite(format!("{:?}", temperature)));
         }
         self.ambient_temperature = temperature;
         self.bump_revision();
@@ -1903,9 +1736,10 @@ impl Model {
     pub fn set_element_load_span(&mut self, id: &str, span: Option<(f64, f64)>) -> Result<(), CaeError> {
         if let Some((start, end)) = span {
             if !start.is_finite() || !end.is_finite() || start < 0.0 || end > 1.0 || start >= end {
-                return Err(CaeError::new(
-                    "element/invalid-load-span",
-                    format!("load span of element `{id}` must satisfy 0 <= start < end <= 1 (currently {start}..{end})"),
+                return Err(CaeError::element_invalid_load_span_id_satisfy_span_start(
+                    id.to_string(),
+                    format!("{}", start),
+                    format!("{}", end),
                 ));
             }
         }
@@ -1913,19 +1747,13 @@ impl Model {
             .elements
             .iter_mut()
             .find(|element| element.id == id)
-            .ok_or_else(|| CaeError::new("element/unknown-id", format!("unknown element `{id}`")))?;
+            .ok_or_else(|| CaeError::element_unknown_id_id(id.to_string()))?;
         if let Some((_, _)) = span {
             if element.kind != ElementKind::Beam {
-                return Err(CaeError::new(
-                    "element/distributed-load-requires-beam",
-                    format!("element `{id}` is a truss element and cannot carry a distributed load span"),
-                ));
+                return Err(CaeError::element_distributed_load_requires_beam_span_id_carry_truss(id.to_string()));
             }
             if element.distributed_load.is_none() {
-                return Err(CaeError::new(
-                    "element/missing-distributed-load",
-                    format!("element `{id}` must declare a distributed load before its span can be limited"),
-                ));
+                return Err(CaeError::element_missing_distributed_load(id.to_string()));
             }
         }
         match span {
@@ -1951,21 +1779,15 @@ impl Model {
     /// `element/unknown-id`. `None` removes the gradient again.
     pub fn set_element_temperature_gradient(&mut self, id: &str, gradient: Option<f64>) -> Result<(), CaeError> {
         if gradient.is_some_and(|value| !value.is_finite()) {
-            return Err(CaeError::new(
-                "element/invalid-temperature-gradient",
-                format!("temperature gradient of element `{id}` must be finite"),
-            ));
+            return Err(CaeError::element_invalid_temperature_gradient_id_temperature_gradient_finite(id.to_string()));
         }
         let element = self
             .elements
             .iter_mut()
             .find(|element| element.id == id)
-            .ok_or_else(|| CaeError::new("element/unknown-id", format!("unknown element `{id}`")))?;
+            .ok_or_else(|| CaeError::element_unknown_id_id(id.to_string()))?;
         if element.kind != ElementKind::Beam && gradient.is_some() {
-            return Err(CaeError::new(
-                "element/gradient-requires-beam",
-                format!("element `{id}` is a truss element and cannot carry a temperature gradient; use a beam element"),
-            ));
+            return Err(CaeError::element_gradient_requires_beam_id_truss_carry_gradient(id.to_string()));
         }
         element.temperature_gradient = gradient;
         self.bump_revision();
@@ -1980,21 +1802,15 @@ impl Model {
     /// `element/unknown-id`. `None` restores a fully continuous member.
     pub fn set_element_release(&mut self, id: &str, release: Option<EndRelease>) -> Result<(), CaeError> {
         if release.is_some_and(EndRelease::is_empty) {
-            return Err(CaeError::new(
-                "element/invalid-release",
-                format!("release of element `{id}` must free at least one end; use `null` to remove it"),
-            ));
+            return Err(CaeError::element_invalid_release(id.to_string()));
         }
         let element = self
             .elements
             .iter_mut()
             .find(|element| element.id == id)
-            .ok_or_else(|| CaeError::new("element/unknown-id", format!("unknown element `{id}`")))?;
+            .ok_or_else(|| CaeError::element_unknown_id_id(id.to_string()))?;
         if !matches!(element.kind, ElementKind::Beam | ElementKind::Beam3D) && release.is_some() {
-            return Err(CaeError::new(
-                "element/release-requires-beam",
-                format!("element `{id}` is a truss element and cannot have end releases; use a beam or beam3d element"),
-            ));
+            return Err(CaeError::element_release_requires_beam(id.to_string()));
         }
         element.release = release;
         self.bump_revision();
@@ -2010,14 +1826,9 @@ impl Model {
             .elements
             .iter_mut()
             .find(|element| element.id == id)
-            .ok_or_else(|| CaeError::new("element/unknown-id", format!("unknown element `{id}`")))?;
+            .ok_or_else(|| CaeError::element_unknown_id_id(id.to_string()))?;
         if element.kind != ElementKind::Truss && tension_only {
-            return Err(CaeError::new(
-                "element/tension-only-requires-truss",
-                format!(
-                    "element `{id}` is a beam element and cannot be tension-only; the tension-only flag is limited to truss elements"
-                ),
-            ));
+            return Err(CaeError::element_tension_only_requires_truss(id.to_string()));
         }
         element.tension_only = tension_only;
         self.bump_revision();
@@ -2030,12 +1841,10 @@ impl Model {
     /// document is two-dimensional. Setting the zero vector clears gravity.
     pub fn set_gravity(&mut self, gx: f64, gy: f64, gz: f64) -> Result<(), CaeError> {
         if !gx.is_finite() || !gy.is_finite() || !gz.is_finite() {
-            return Err(CaeError::new("document/invalid-gravity", "gravity acceleration g components must be finite"));
+            return Err(CaeError::document_invalid_gravity());
         }
         if self.dimension != 3 && gz != 0.0 {
-            return Err(dimension_mismatch(format!(
-                "a two-dimensional document cannot set a non-zero gz (currently gz={gz}); set dimension to 3 first"
-            )));
+            return Err(CaeError::document_dimension_mismatch_non_zero_gz_set(format!("{}", gz)));
         }
         self.gravity = if gx == 0.0 && gy == 0.0 && gz == 0.0 { None } else { Some([gx, gy, gz]) };
         self.bump_revision();
@@ -2084,35 +1893,29 @@ impl Model {
     ) -> Result<(), CaeError> {
         let name = name.into();
         if name.trim().is_empty() {
-            return Err(CaeError::new("combination/invalid-name", "a load combination requires a non-empty name"));
+            return Err(CaeError::combination_invalid_name_non_load_combination_empty());
         }
         if !loads.is_finite() || !gravity.is_finite() || !thermal.is_finite() {
-            return Err(CaeError::new(
-                "combination/invalid-factor",
-                format!(
-                    "load combination `{name}` factors must be finite (loads={loads}, gravity={gravity}, thermal={thermal})"
-                ),
+            return Err(CaeError::combination_invalid_factor_name_loads_gravity_factors(
+                name.to_string(),
+                format!("{}", loads),
+                format!("{}", gravity),
+                format!("{}", thermal),
             ));
         }
         let mut seen = std::collections::HashSet::new();
         for entry in &patterns {
             if entry.pattern.trim().is_empty() {
-                return Err(CaeError::new(
-                    "combination/invalid-name",
-                    format!("load combination `{name}` references a pattern with an empty name"),
-                ));
+                return Err(CaeError::combination_invalid_name_references_pattern_load_combination(name.to_string()));
             }
             if !entry.factor.is_finite() {
-                return Err(CaeError::new(
-                    "combination/invalid-factor",
-                    format!("pattern `{}` of load combination `{name}` requires a finite factor", entry.pattern),
+                return Err(CaeError::combination_invalid_factor_pattern_name_factor_load(
+                    entry.pattern.to_string(),
+                    name.to_string(),
                 ));
             }
             if !seen.insert(entry.pattern.as_str()) {
-                return Err(CaeError::new(
-                    "combination/duplicate-pattern",
-                    format!("load combination `{name}` references pattern `{}` more than once", entry.pattern),
-                ));
+                return Err(CaeError::combination_duplicate_pattern(name.to_string(), entry.pattern.to_string()));
             }
         }
         if let Some(existing) = self.combinations.iter_mut().find(|combination| combination.name == name) {
@@ -2156,16 +1959,14 @@ impl Model {
     ) -> Result<(), CaeError> {
         let pattern = pattern.into();
         if pattern.trim().is_empty() {
-            return Err(CaeError::new("pattern/invalid-name", "a load pattern requires a non-empty name"));
+            return Err(CaeError::pattern_invalid_name());
         }
         let node = node.into();
         if self.node(&node).is_none() {
-            return Err(CaeError::new("load/unknown-node", format!("load references unknown node `{node}`")));
+            return Err(CaeError::load_unknown_node(node.to_string()));
         }
         if self.dimension != 3 && fz.is_some_and(|value| value != 0.0) {
-            return Err(dimension_mismatch(format!(
-                "a two-dimensional document cannot apply a Z load (node `{node}`); set dimension to 3 first"
-            )));
+            return Err(CaeError::document_dimension_mismatch_load_apply_z_set(node.to_string()));
         }
         let position = if let Some(index) = self.patterns.iter().position(|entry| entry.name == pattern) {
             index
@@ -2284,17 +2085,13 @@ impl Model {
     ) -> Result<(), CaeError> {
         let node = node.into();
         if self.node(&node).is_none() {
-            return Err(CaeError::new("support/unknown-node", format!("support references unknown node `{node}`")));
+            return Err(CaeError::support_unknown_node_support_references_node(node.to_string()));
         }
         if self.dimension != 3 && dz {
-            return Err(dimension_mismatch(format!(
-                "a two-dimensional document cannot constrain Z translation of node `{node}`; set dimension to 3 first"
-            )));
+            return Err(CaeError::document_dimension_mismatch_translation_constrain_z_set(node.to_string()));
         }
         if self.dimension != 3 && (rx || ry) {
-            return Err(dimension_mismatch(format!(
-                "a two-dimensional document cannot constrain the rx or ry rotation of node `{node}`; set dimension to 3 first"
-            )));
+            return Err(CaeError::document_dimension_mismatch_rx_ry_constrain_rotation(node.to_string()));
         }
         if let Some(support) = self.supports.iter_mut().find(|support| support.node == node) {
             support.dx |= dx;
@@ -2324,29 +2121,21 @@ impl Model {
     pub fn add_support_direction(&mut self, node: impl Into<String>, nx: f64, ny: f64) -> Result<(), CaeError> {
         let node = node.into();
         if self.node(&node).is_none() {
-            return Err(CaeError::new("support/unknown-node", format!("support references unknown node `{node}`")));
+            return Err(CaeError::support_unknown_node_support_references_node(node.to_string()));
         }
         if self.dimension != 2 {
-            return Err(dimension_mismatch(format!(
-                "an inclined support direction is only available in two-dimensional documents; node `{node}` cannot use it in this document"
-            )));
+            return Err(CaeError::document_dimension_mismatch_inclined_support_direction_documents(node.to_string()));
         }
         if !nx.is_finite() || !ny.is_finite() || (nx * nx + ny * ny).sqrt() <= 0.0 {
-            return Err(CaeError::new(
-                "support/invalid-direction",
-                format!(
-                    "inclined support direction of node `{node}` must be a finite non-zero vector (currently ({nx}, {ny}))"
-                ),
+            return Err(CaeError::support_invalid_direction_nx_ny_support_finite(
+                node.to_string(),
+                format!("{}", nx),
+                format!("{}", ny),
             ));
         }
         if let Some(support) = self.supports.iter_mut().find(|support| support.node == node) {
             if support.dx || support.dy || support.prescribed.is_some() || support.spring.is_some() {
-                return Err(CaeError::new(
-                    "support/invalid-direction",
-                    format!(
-                        "node `{node}` already has a global constraint, prescribed displacement or spring; an inclined direction is a separate constraint frame"
-                    ),
-                ));
+                return Err(CaeError::support_invalid_direction_already_global_constraint_prescribed(node.to_string()));
             }
             support.direction = Some([nx, ny]);
         }
@@ -2389,19 +2178,13 @@ impl Model {
     ) -> Result<(), CaeError> {
         let node = node.into();
         if kx.is_none() && ky.is_none() && kz.is_none() && kr.is_none() {
-            return Err(CaeError::new(
-                "support/no-freedom",
-                "specify at least one of kx, ky, kz or kr; otherwise the spring carries no stiffness",
-            ));
+            return Err(CaeError::support_no_freedom_kx_ky_kz_kr());
         }
         if self.node(&node).is_none() {
-            return Err(CaeError::new("support/unknown-node", format!("support references unknown node `{node}`")));
+            return Err(CaeError::support_unknown_node_support_references_node(node.to_string()));
         }
         if [kx, ky, kz, kr].into_iter().flatten().any(|value| !value.is_finite() || value < 0.0) {
-            return Err(CaeError::new(
-                "support/invalid-spring",
-                format!("spring stiffness of node `{node}` must be finite and non-negative"),
-            ));
+            return Err(CaeError::support_invalid_spring_finite_non_negative_spring(node.to_string()));
         }
         let existing =
             self.supports.iter().find(|support| support.node == node).and_then(|support| support.spring).unwrap_or_default();
@@ -2412,20 +2195,13 @@ impl Model {
             kr: kr.unwrap_or(existing.kr),
         };
         if merged.is_empty() {
-            return Err(CaeError::new(
-                "support/invalid-spring",
-                format!("spring stiffness of node `{node}` must be strictly positive"),
-            ));
+            return Err(CaeError::support_invalid_spring_strictly_positive_spring_stiffness(node.to_string()));
         }
         if self.dimension != 3 && merged.kz != 0.0 {
-            return Err(dimension_mismatch(format!(
-                "a two-dimensional document cannot apply a kz spring to node `{node}`; set dimension to 3 first"
-            )));
+            return Err(CaeError::document_dimension_mismatch_kz_spring_apply_set(node.to_string()));
         }
         if self.dimension == 3 && merged.kr != 0.0 {
-            return Err(dimension_mismatch(format!(
-                "a three-dimensional document cannot apply a kr spring to node `{node}`; rotational springs are only available at two-dimensional beam nodes"
-            )));
+            return Err(CaeError::document_dimension_mismatch_kr_rotational_springs_spring(node.to_string()));
         }
         let position = match self.supports.iter().position(|support| support.node == node) {
             Some(position) => position,
@@ -2470,26 +2246,19 @@ impl Model {
     ) -> Result<(), CaeError> {
         let node = node.into();
         if ux.is_none() && uy.is_none() && uz.is_none() && rz.is_none() {
-            return Err(CaeError::new(
-                "support/no-freedom",
-                "specify at least one of ux, uy, uz or rz; otherwise no displacement is prescribed",
-            ));
+            return Err(CaeError::support_no_freedom_ux_uy_uz_displacement());
         }
         if self.node(&node).is_none() {
-            return Err(CaeError::new("support/unknown-node", format!("support references unknown node `{node}`")));
+            return Err(CaeError::support_unknown_node_support_references_node(node.to_string()));
         }
         if [ux, uy, uz, rz].into_iter().flatten().any(|value| !value.is_finite()) {
-            return Err(CaeError::new("support/invalid-prescribed", "prescribed displacements must be finite"));
+            return Err(CaeError::support_invalid_prescribed());
         }
         if self.dimension != 3 && uz.is_some_and(|value| value != 0.0) {
-            return Err(dimension_mismatch(format!(
-                "a two-dimensional document cannot prescribe a Z displacement for node `{node}`; set dimension to 3 first"
-            )));
+            return Err(CaeError::document_dimension_mismatch_displacement_prescribe_z_set(node.to_string()));
         }
         if self.dimension == 3 && rz.is_some_and(|value| value != 0.0) {
-            return Err(dimension_mismatch(format!(
-                "a three-dimensional document cannot prescribe an rz rotation for node `{node}`; prescribed rotations are only available at two-dimensional beam nodes"
-            )));
+            return Err(CaeError::document_dimension_mismatch_rz_prescribed_rotations_prescribe(node.to_string()));
         }
         let position = match self.supports.iter().position(|support| support.node == node) {
             Some(position) => position,
@@ -2588,17 +2357,13 @@ impl Model {
     ) -> Result<(), CaeError> {
         let node = node.into();
         if self.node(&node).is_none() {
-            return Err(CaeError::new("load/unknown-node", format!("load references unknown node `{node}`")));
+            return Err(CaeError::load_unknown_node(node.to_string()));
         }
         if self.dimension != 3 && fz.is_some_and(|value| value != 0.0) {
-            return Err(dimension_mismatch(format!(
-                "a two-dimensional document cannot apply a Z load (node `{node}`); set dimension to 3 first"
-            )));
+            return Err(CaeError::document_dimension_mismatch_load_apply_z_set(node.to_string()));
         }
         if self.dimension != 3 && (mx.is_some_and(|value| value != 0.0) || my.is_some_and(|value| value != 0.0)) {
-            return Err(dimension_mismatch(format!(
-                "a two-dimensional document cannot apply an mx or my moment (node `{node}`); set dimension to 3 first"
-            )));
+            return Err(CaeError::document_dimension_mismatch_mx_my_moment_apply(node.to_string()));
         }
         if let Some(load) = self.loads.iter_mut().find(|load| load.node == node) {
             if let Some(fx) = fx {
@@ -2644,25 +2409,16 @@ impl Model {
     /// unknown identifier is rejected with `node/unknown-id`.
     pub fn remove_node(&mut self, id: &str) -> Result<(), CaeError> {
         if self.node(id).is_none() {
-            return Err(CaeError::new("node/unknown-id", format!("unknown node `{id}`")));
+            return Err(CaeError::node_unknown_id_id_node(id.to_string()));
         }
         if let Some(element) = self.elements.iter().find(|element| element.from == id || element.to == id) {
-            return Err(CaeError::new(
-                "node/referenced-by-element",
-                format!("node `{id}` is used by element `{}`; remove the element first", element.id),
-            ));
+            return Err(CaeError::node_referenced_by_element(id.to_string(), element.id.to_string()));
         }
         if self.supports.iter().any(|support| support.node == id) {
-            return Err(CaeError::new(
-                "node/referenced-by-support",
-                format!("node `{id}` still has a support entry; remove the support first"),
-            ));
+            return Err(CaeError::node_referenced_by_support(id.to_string()));
         }
         if self.loads.iter().any(|load| load.node == id) {
-            return Err(CaeError::new(
-                "node/referenced-by-load",
-                format!("node `{id}` still has a load entry; remove the load first"),
-            ));
+            return Err(CaeError::node_referenced_by_load(id.to_string()));
         }
         self.nodes.retain(|node| node.id != id);
         self.bump_revision();
@@ -2678,7 +2434,7 @@ impl Model {
         let before = self.elements.len();
         self.elements.retain(|element| element.id != id);
         if self.elements.len() == before {
-            return Err(CaeError::new("element/unknown-id", format!("unknown element `{id}`")));
+            return Err(CaeError::element_unknown_id_id(id.to_string()));
         }
         self.bump_revision();
         Ok(())
@@ -2698,22 +2454,23 @@ impl Model {
     /// (`support/merge-conflict`).
     pub fn merge_nodes(&mut self, from: &str, into: &str) -> Result<(), CaeError> {
         if from == into {
-            return Err(CaeError::new("node/merge-invalid", format!("a node cannot be merged into itself (`{from}`)")));
+            return Err(CaeError::node_merge_invalid(from.to_string()));
         }
         if self.node(from).is_none() {
-            return Err(CaeError::new("node/unknown-id", format!("unknown node `{from}`")));
+            return Err(CaeError::node_unknown_id_node(from.to_string()));
         }
         if self.node(into).is_none() {
-            return Err(CaeError::new("node/unknown-id", format!("unknown node `{into}`")));
+            return Err(CaeError::node_unknown_id_reason3(into.to_string()));
         }
         if let Some(element) = self
             .elements
             .iter()
             .find(|element| (element.from == from && element.to == into) || (element.from == into && element.to == from))
         {
-            return Err(CaeError::new(
-                "element/degenerate",
-                format!("merging `{from}` into `{into}` would collapse element `{}` to zero length", element.id),
+            return Err(CaeError::element_degenerate_merging_would_collapse_zero(
+                from.to_string(),
+                into.to_string(),
+                element.id.to_string(),
             ));
         }
 
@@ -2816,12 +2573,8 @@ impl Model {
 /// combined with any other constraint are rejected with
 /// `support/merge-conflict`.
 fn merge_supports(target: Support, extra: Support) -> Result<Support, CaeError> {
-    let conflict = |detail: &str| {
-        CaeError::new(
-            "support/merge-conflict",
-            format!("nodes `{}` and `{}` cannot be merged: {detail}", target.node, extra.node),
-        )
-    };
+    let conflict =
+        |detail: &str| CaeError::support_merge_conflict(target.node.to_string(), extra.node.to_string(), detail.to_string());
     let direction = match (target.direction, extra.direction) {
         (Some(left), Some(right)) if left != right => {
             return Err(conflict("their inclined directions differ"));
@@ -2897,10 +2650,6 @@ fn unique_identifier(base: &str, taken: impl Fn(&str) -> bool) -> String {
         }
         index += 1;
     }
-}
-
-fn dimension_mismatch(message: impl Into<String>) -> CaeError {
-    CaeError::new("document/dimension-mismatch", message)
 }
 
 pub(crate) fn positive_finite(value: f64) -> bool {

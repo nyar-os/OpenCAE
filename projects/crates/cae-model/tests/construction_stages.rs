@@ -93,22 +93,22 @@ fn stage_activation_changes_the_active_stiffness_path() {
 fn invalid_stage_definitions_are_rejected() {
     let model = two_element_beam();
     let empty: Vec<ConstructionStage> = Vec::new();
-    assert_eq!(solve_construction_stages(&model, &empty).expect_err("empty").code, "stage/none");
+    assert_eq!(solve_construction_stages(&model, &empty).expect_err("empty").code(), "stage/none");
 
     let mut unnamed = stages(&[""], &[None], &[1.0]);
-    assert_eq!(solve_construction_stages(&model, &unnamed).expect_err("empty name").code, "stage/invalid-name");
+    assert_eq!(solve_construction_stages(&model, &unnamed).expect_err("empty name").code(), "stage/invalid-name");
     unnamed[0].name = "ok".to_string();
     unnamed[0].loads = f64::NAN;
-    assert_eq!(solve_construction_stages(&model, &unnamed).expect_err("nan factor").code, "stage/invalid-factor");
+    assert_eq!(solve_construction_stages(&model, &unnamed).expect_err("nan factor").code(), "stage/invalid-factor");
 
     let duplicate = stages(&["same", "same"], &[None, None], &[1.0, 1.0]);
-    assert_eq!(solve_construction_stages(&model, &duplicate).expect_err("duplicate").code, "stage/duplicate-name");
+    assert_eq!(solve_construction_stages(&model, &duplicate).expect_err("duplicate").code(), "stage/duplicate-name");
 
     let unknown = stages(&["bad"], &[Some(vec!["missing"])], &[1.0]);
-    assert_eq!(solve_construction_stages(&model, &unknown).expect_err("unknown element").code, "stage/unknown-element");
+    assert_eq!(solve_construction_stages(&model, &unknown).expect_err("unknown element").code(), "stage/unknown-element");
 
     let none_active = stages(&["nothing"], &[Some(vec![])], &[1.0]);
-    assert_eq!(solve_construction_stages(&model, &none_active).expect_err("no element").code, "stage/no-elements");
+    assert_eq!(solve_construction_stages(&model, &none_active).expect_err("no element").code(), "stage/no-elements");
 }
 
 #[test]

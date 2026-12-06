@@ -189,17 +189,17 @@ fn invalid_combination_and_damping_are_rejected() {
 
     assert_eq!(SpectrumCombination::parse("srss").expect("srss"), SpectrumCombination::Srss);
     assert_eq!(SpectrumCombination::parse("cqc").expect("cqc"), SpectrumCombination::Cqc);
-    assert_eq!(SpectrumCombination::parse("square").expect_err("unknown combination").code, "spectrum/invalid-combination");
+    assert_eq!(SpectrumCombination::parse("square").expect_err("unknown combination").code(), "spectrum/invalid-combination");
 
     assert_eq!(
-        solve_response_spectrum(&model, 1, 0, &spectrum, SpectrumCombination::Cqc, None).expect_err("missing damping").code,
+        solve_response_spectrum(&model, 1, 0, &spectrum, SpectrumCombination::Cqc, None).expect_err("missing damping").code(),
         "spectrum/invalid-damping"
     );
     for damping in [0.0, -0.05, 1.5, f64::NAN, f64::INFINITY] {
         assert_eq!(
             solve_response_spectrum(&model, 1, 0, &spectrum, SpectrumCombination::Cqc, Some(damping))
                 .expect_err("invalid damping")
-                .code,
+                .code(),
             "spectrum/invalid-damping"
         );
     }
@@ -211,7 +211,7 @@ fn invalid_combination_and_damping_are_rejected() {
     // Existing spectrum errors keep their codes even when the combination is
     // CQC and the damping ratio is missing.
     assert_eq!(
-        solve_response_spectrum(&model, 1, 0, &[], SpectrumCombination::Cqc, None).expect_err("empty spectrum").code,
+        solve_response_spectrum(&model, 1, 0, &[], SpectrumCombination::Cqc, None).expect_err("empty spectrum").code(),
         "analysis/invalid-spectrum"
     );
 }
@@ -220,7 +220,7 @@ fn invalid_combination_and_damping_are_rejected() {
 fn invalid_spectra_and_axes_are_rejected() {
     let model = single_dof();
     assert_eq!(
-        solve_response_spectrum(&model, 1, 0, &[], SpectrumCombination::Srss, None).expect_err("empty spectrum").code,
+        solve_response_spectrum(&model, 1, 0, &[], SpectrumCombination::Srss, None).expect_err("empty spectrum").code(),
         "analysis/invalid-spectrum"
     );
     assert_eq!(
@@ -233,7 +233,7 @@ fn invalid_spectra_and_axes_are_rejected() {
             None
         )
         .expect_err("axis z")
-        .code,
+        .code(),
         "analysis/invalid-axis"
     );
     assert_eq!(
@@ -246,7 +246,7 @@ fn invalid_spectra_and_axes_are_rejected() {
             None
         )
         .expect_err("negative period")
-        .code,
+        .code(),
         "analysis/invalid-spectrum"
     );
 }

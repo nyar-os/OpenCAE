@@ -15,8 +15,9 @@ use crate::{
 pub fn write_atomic(path: &Path, contents: &str) -> Result<(), CaeError> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     if !parent.as_os_str().is_empty() {
-        fs::create_dir_all(parent)
-            .map_err(|error| CaeError::new("io/write", format!("cannot create directory `{}`: {error}", parent.display())))?;
+        fs::create_dir_all(parent).map_err(|error| {
+            CaeError::io_write_create_directory_error(format!("{}", parent.display()), format!("{}", error))
+        })?;
     }
     let target = if path.parent().is_some_and(|parent| !parent.as_os_str().is_empty()) {
         path.to_path_buf()
@@ -25,7 +26,7 @@ pub fn write_atomic(path: &Path, contents: &str) -> Result<(), CaeError> {
         Path::new(".").join(path)
     };
     boost_session::save_atomic(&target, contents.as_bytes())
-        .map_err(|error| CaeError::new("io/write", format!("cannot write `{}`: {error}", target.display())))
+        .map_err(|error| CaeError::io_write_write_error(format!("{}", target.display()), format!("{}", error)))
 }
 
 /// Writes `nodes.csv`, `elements.csv`, `reactions.csv` and `forces.csv` into
@@ -55,7 +56,7 @@ pub fn export_csv(model: &Model, solution: &Solution, directory: &Path) -> Resul
 pub fn export_csv_with_stations(model: &Model, solution: &Solution, directory: &Path, stations: usize) -> Result<(), CaeError> {
     check_alignment(model, solution)?;
     fs::create_dir_all(directory).map_err(|error| {
-        CaeError::new("io/write", format!("cannot create export directory `{}`: {error}", directory.display()))
+        CaeError::io_write_export_create_directory_error(format!("{}", directory.display()), format!("{}", error))
     })?;
 
     // `beam3d` documents carry rotational components that the two-dimensional
@@ -508,12 +509,7 @@ impl FromStr for ContourQuantity {
             "shear" => Ok(Self::Shear),
             "moment" => Ok(Self::Moment),
             "displacement" => Ok(Self::Displacement),
-            other => Err(CaeError::new(
-                "export/invalid-contour",
-                format!(
-                    "unsupported contour quantity `{other}`; valid values are `axial`, `shear`, `moment` or `displacement`"
-                ),
-            )),
+            other => Err(CaeError::export_invalid_contour_unsupported_quantity_other_valid(other.to_string())),
         }
     }
 }
@@ -630,12 +626,7 @@ impl FromStr for DrawingKind {
             "modal" => Ok(Self::Modal),
             "envelope" => Ok(Self::Envelope),
             "summary" => Ok(Self::Summary),
-            other => Err(CaeError::new(
-                "export/invalid-drawing",
-                format!(
-                    "unsupported drawing kind `{other}`; valid values are `forces`, `shear`, `moment`, `displacement`, `reactions`, `overlay`, `modal`, `envelope` or `summary`"
-                ),
-            )),
+            other => Err(CaeError::export_invalid_drawing_unsupported_kind_other_valid(other.to_string())),
         }
     }
 }
@@ -868,10 +859,7 @@ impl Projection {
         let mut max_y = f64::NEG_INFINITY;
         for (x, y) in points {
             if !x.is_finite() || !y.is_finite() {
-                return Err(CaeError::new(
-                    "export/invalid-model",
-                    "node coordinates must be finite before an SVG can be drawn",
-                ));
+                return Err(CaeError::export_invalid_model_coordinates_finite_drawn_svg());
             }
             min_x = min_x.min(x);
             max_x = max_x.max(x);
@@ -956,7 +944,7 @@ pub fn forces_svg_text(model: &Model, stations: usize) -> Result<String, CaeErro
     let diagrams = solve_internal_forces(model, stations)?;
     let panels: Vec<&ElementDiagram> = diagrams.elements.iter().collect();
     if panels.is_empty() {
-        return Err(CaeError::new("export/no-beam-diagram", "the model has no members, so there is no force diagram to draw"));
+        return Err(CaeError::export_no_beam_diagram_force_model_members_diagram());
     }
 
     let columns = if panels.len() == 1 { 1 } else { 2 };
@@ -1264,7 +1252,7 @@ impl BeamDiagramQuantity {
 /// drawn dashed and listed in a status line instead of being given a diagram.
 fn beam_diagram_svg_text(model: &Model, stations: usize, quantity: BeamDiagramQuantity) -> Result<String, CaeError> {
     if model.elements.is_empty() {
-        return Err(CaeError::new("export/no-beam-diagram", "the model has no members, so there is no diagram to draw"));
+        return Err(CaeError::export_no_beam_diagram_model_members_diagram_draw());
     }
     let diagrams = solve_internal_forces(model, stations)?;
     let units = model.units.unwrap_or(Units::Millimeter);
@@ -2361,14 +2349,11 @@ pub fn export_displacement_svg(model: &Model, solution: &Solution, scale: f64, p
 /// file system, so the same bytes back the SVG and the PDF export.
 pub fn displacement_svg_text(model: &Model, solution: &Solution, scale: f64) -> Result<String, CaeError> {
     if model.nodes.is_empty() {
-        return Err(CaeError::new("export/no-solution", "the model has no nodes, so there is no displacement to draw"));
+        return Err(CaeError::export_no_solution_displacement_draw_model_nodes());
     }
     check_alignment(model, solution)?;
     if !scale.is_finite() || scale <= 0.0 {
-        return Err(CaeError::new(
-            "export/invalid-scale",
-            format!("the deformed-shape scale must be a finite positive number, but is {scale}"),
-        ));
+        return Err(CaeError::export_invalid_scale(format!("{}", scale)));
     }
 
     let depth = if model.dimension == 3 { 0.5 } else { 0.0 };
@@ -2582,11 +2567,11 @@ pub fn export_reactions_svg(model: &Model, solution: &Solution, path: &Path) -> 
 /// system, so the same bytes back the SVG and the PDF export.
 pub fn reactions_svg_text(model: &Model, solution: &Solution) -> Result<String, CaeError> {
     if model.nodes.is_empty() {
-        return Err(CaeError::new("export/no-solution", "the model has no nodes, so there is no reaction to draw"));
+        return Err(CaeError::export_no_solution_reaction_draw_model_nodes());
     }
     check_alignment(model, solution)?;
     if model.supports.is_empty() {
-        return Err(CaeError::new("export/no-reactions", "the model has no supports, so there is no reaction to draw"));
+        return Err(CaeError::export_no_reactions());
     }
 
     let depth = if model.dimension == 3 { 0.5 } else { 0.0 };
@@ -2822,14 +2807,11 @@ pub fn export_overlay_svg(model: &Model, solution: &Solution, scale: f64, path: 
 /// file system, so the same bytes back the SVG and the PDF export.
 pub fn overlay_svg_text(model: &Model, solution: &Solution, scale: f64) -> Result<String, CaeError> {
     if model.nodes.is_empty() {
-        return Err(CaeError::new("export/no-solution", "the model has no nodes, so there is no shape to overlay"));
+        return Err(CaeError::export_no_solution_overlay_shape_model_nodes());
     }
     check_alignment(model, solution)?;
     if !scale.is_finite() || scale <= 0.0 {
-        return Err(CaeError::new(
-            "export/invalid-scale",
-            format!("the deformed-shape scale must be a finite positive number, but is {scale}"),
-        ));
+        return Err(CaeError::export_invalid_scale(format!("{}", scale)));
     }
 
     let depth = if model.dimension == 3 { 0.5 } else { 0.0 };
@@ -2995,16 +2977,13 @@ pub fn export_modal_svg(model: &Model, modal: &ModalSolution, path: &Path) -> Re
 /// system, so the same bytes back the SVG and the PDF export.
 pub fn modal_svg_text(model: &Model, modal: &ModalSolution) -> Result<String, CaeError> {
     if model.nodes.is_empty() {
-        return Err(CaeError::new("export/no-solution", "the model has no nodes, so there is no mode shape to draw"));
+        return Err(CaeError::export_no_solution_mode_shape_draw_model());
     }
     if modal.modes.is_empty() {
-        return Err(CaeError::new("export/no-modes", "the modal analysis produced no usable mode shape to draw"));
+        return Err(CaeError::export_no_modes());
     }
     if modal.modes.iter().any(|mode| mode.shape.len() != model.nodes.len()) {
-        return Err(CaeError::new(
-            "export/invalid-model",
-            "mode shapes must carry one entry per model node before an SVG can be drawn",
-        ));
+        return Err(CaeError::export_invalid_model_mode_shapes_carry_entry());
     }
 
     let depth = if model.dimension == 3 { 0.5 } else { 0.0 };
@@ -3019,7 +2998,7 @@ pub fn modal_svg_text(model: &Model, modal: &ModalSolution) -> Result<String, Ca
     let mut max_y = f64::NEG_INFINITY;
     for &(x, y) in &geometry {
         if !x.is_finite() || !y.is_finite() {
-            return Err(CaeError::new("export/invalid-model", "node coordinates must be finite before an SVG can be drawn"));
+            return Err(CaeError::export_invalid_model_coordinates_finite_drawn_svg());
         }
         min_x = min_x.min(x);
         max_x = max_x.max(x);
@@ -3223,7 +3202,7 @@ pub fn export_envelope_svg(model: &Model, report: &EnvelopeReport, path: &Path) 
 /// so the same bytes back the SVG and the PDF export.
 pub fn envelope_svg_text(model: &Model, report: &EnvelopeReport) -> Result<String, CaeError> {
     if report.elements.is_empty() {
-        return Err(CaeError::new("export/no-envelope", "the envelope report has no member results to draw"));
+        return Err(CaeError::export_no_envelope());
     }
     let moment_unit = ContourQuantity::Moment.unit(model.units.unwrap_or(Units::Millimeter));
 
@@ -3374,7 +3353,7 @@ pub fn export_svg_with_contour(
 /// results, a thumbnail sketch and the shared title block.
 pub fn summary_svg_text(model: &Model, solution: &Solution) -> Result<String, CaeError> {
     if model.nodes.is_empty() {
-        return Err(CaeError::new("export/no-solution", "the model has no nodes, so there is no summary to draw"));
+        return Err(CaeError::export_no_solution_summary_draw_model_nodes());
     }
     check_alignment(model, solution)?;
     let units = model.units.unwrap_or(Units::Millimeter);
@@ -3619,14 +3598,11 @@ pub fn svg_with_contour_text(
     stations: usize,
 ) -> Result<String, CaeError> {
     if model.nodes.is_empty() {
-        return Err(CaeError::new("export/no-solution", "the model has no nodes, so there is no shape to draw"));
+        return Err(CaeError::export_no_solution_shape_draw_model_nodes());
     }
     check_alignment(model, solution)?;
     if !scale.is_finite() || scale <= 0.0 {
-        return Err(CaeError::new(
-            "export/invalid-scale",
-            format!("the deformed-shape scale must be a finite positive number, but is {scale}"),
-        ));
+        return Err(CaeError::export_invalid_scale(format!("{}", scale)));
     }
 
     // A three-dimensional document draws Z as a cabinet oblique axis at 30°
@@ -4183,7 +4159,7 @@ fn write_contour_legend(text: &mut String, quantity: ContourQuantity, series: &C
 }
 
 fn missing_svg_node(element: &str, node: &str) -> CaeError {
-    CaeError::new("export/invalid-model", format!("SVG export cannot find node `{node}` for element `{element}`"))
+    CaeError::export_invalid_model_export_find_svg_node(node.to_string(), element.to_string())
 }
 
 /// Escapes the five predefined XML entities in text drawn into the SVG.
@@ -4460,20 +4436,20 @@ fn check_alignment(model: &Model, solution: &Solution) -> Result<(), CaeError> {
     if model.nodes.len() != solution.nodes.len()
         || model.nodes.iter().zip(&solution.nodes).any(|(node, result)| node.id != result.id)
     {
-        return Err(CaeError::new("export/mismatch", "solution nodes do not match the model nodes; cannot export"));
+        return Err(CaeError::export_mismatch_nodes_solution_match_model());
     }
     if model.elements.len() != solution.elements.len() {
-        return Err(CaeError::new("export/mismatch", "solution element count does not match the model; cannot export"));
+        return Err(CaeError::export_mismatch_count_solution_match_model());
     }
     Ok(())
 }
 
 fn missing_vtk_node(element: &str, node: &str) -> CaeError {
-    CaeError::new("export/invalid-model", format!("VTK export cannot find node `{node}` for element `{element}`"))
+    CaeError::export_invalid_model_vtk_export_find_node(node.to_string(), element.to_string())
 }
 
 fn mesh_error(error: MeshError) -> CaeError {
-    CaeError::new(error.code(), error.message())
+    CaeError::from_mesh(error)
 }
 
 pub(crate) fn csv_field(value: &str) -> String {

@@ -157,9 +157,9 @@ fn split_rejects_invalid_fractions_unknown_ids_and_unsupported_loads() {
     let mut model = axial_bar();
     let revision = model.revision;
     for at in [f64::NAN, f64::INFINITY, 0.0, 1.0, -0.1, 1.5] {
-        assert_eq!(model.split_element("e1", at).expect_err("invalid fraction").code, "element/invalid-fraction");
+        assert_eq!(model.split_element("e1", at).expect_err("invalid fraction").code(), "element/invalid-fraction");
     }
-    assert_eq!(model.split_element("missing", 0.5).expect_err("unknown element").code, "element/unknown-id");
+    assert_eq!(model.split_element("missing", 0.5).expect_err("unknown element").code(), "element/unknown-id");
     assert_eq!(model.revision, revision);
     assert_eq!(model.elements.len(), 1);
     assert_eq!(model.nodes.len(), 2);
@@ -169,7 +169,7 @@ fn split_rejects_invalid_fractions_unknown_ids_and_unsupported_loads() {
     linear.add_node("n2", L, 0.0).expect("n2");
     linear.add_element_with_loads("b1", "n1", "n2", None, ElementKind::Beam, Some(I), Some(-2.0), Some(-4.0)).expect("b1");
     let revision = linear.revision;
-    assert_eq!(linear.split_element("b1", 0.5).expect_err("linear load").code, "element/split-unsupported-load");
+    assert_eq!(linear.split_element("b1", 0.5).expect_err("linear load").code(), "element/split-unsupported-load");
     assert_eq!(linear.revision, revision);
     assert_eq!(linear.elements.len(), 1);
 
@@ -178,14 +178,14 @@ fn split_rejects_invalid_fractions_unknown_ids_and_unsupported_loads() {
     partial.add_node("n2", L, 0.0).expect("n2");
     partial.add_element_with_loads("b1", "n1", "n2", None, ElementKind::Beam, Some(I), Some(-2.0), Some(-2.0)).expect("b1");
     partial.set_element_load_span("b1", Some((0.25, 0.75))).expect("span");
-    assert_eq!(partial.split_element("b1", 0.5).expect_err("partial span").code, "element/split-unsupported-load");
+    assert_eq!(partial.split_element("b1", 0.5).expect_err("partial span").code(), "element/split-unsupported-load");
 
     let mut gradient = Model::new(Units::Millimeter);
     gradient.add_node("n1", 0.0, 0.0).expect("n1");
     gradient.add_node("n2", L, 0.0).expect("n2");
     gradient.add_element_with_loads("b1", "n1", "n2", None, ElementKind::Beam, Some(I), None, None).expect("b1");
     gradient.set_element_temperature_gradient("b1", Some(5.0)).expect("gradient");
-    assert_eq!(gradient.split_element("b1", 0.5).expect_err("gradient").code, "element/split-unsupported-load");
+    assert_eq!(gradient.split_element("b1", 0.5).expect_err("gradient").code(), "element/split-unsupported-load");
 }
 
 #[test]

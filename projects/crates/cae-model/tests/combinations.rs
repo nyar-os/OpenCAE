@@ -112,7 +112,7 @@ fn combination_envelope_selects_the_governing_combination() {
 fn combination_solver_rejects_an_empty_list() {
     let model = cantilever_load_case();
     let error = solve_combinations(&model, &[]).expect_err("empty combinations must be rejected");
-    assert_eq!(error.code, "combination/none");
+    assert_eq!(error.code(), "combination/none");
 }
 
 #[test]
@@ -123,7 +123,7 @@ fn combination_solver_rejects_invalid_factors() {
         &[LoadCombination { name: "bad".to_string(), loads: f64::NAN, gravity: 1.0, thermal: 1.0, patterns: Vec::new() }],
     )
     .expect_err("non-finite factors must be rejected");
-    assert_eq!(error.code, "combination/invalid-factor");
+    assert_eq!(error.code(), "combination/invalid-factor");
 }
 
 #[test]
@@ -156,11 +156,11 @@ fn model_validates_combination_names_and_factors() {
 
     let mut model = cantilever_load_case();
     let error = model.add_combination("  ", 1.0, 1.0).expect_err("empty name");
-    assert_eq!(error.code, "combination/invalid-name");
+    assert_eq!(error.code(), "combination/invalid-name");
     let error = model.add_combination("x", f64::INFINITY, 1.0).expect_err("infinite factor");
-    assert_eq!(error.code, "combination/invalid-factor");
+    assert_eq!(error.code(), "combination/invalid-factor");
     let error = model.add_combination_full("x", 1.0, 1.0, f64::NAN, Vec::new()).expect_err("non-finite thermal factor");
-    assert_eq!(error.code, "combination/invalid-factor");
+    assert_eq!(error.code(), "combination/invalid-factor");
 }
 
 /// Bar restrained at both ends and heated uniformly.

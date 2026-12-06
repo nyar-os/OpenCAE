@@ -166,7 +166,7 @@ fn beam3d_release_validation_rejects_inactive_rotations() {
     assert!(!model.validate().iter().any(|issue| issue.code == "element/release-requires-beam"));
 
     assert_eq!(
-        model.set_element_release("b1", Some(EndRelease::default())).expect_err("empty release").code,
+        model.set_element_release("b1", Some(EndRelease::default())).expect_err("empty release").code(),
         "element/invalid-release"
     );
 
@@ -183,7 +183,7 @@ fn beam3d_release_validation_rejects_inactive_rotations() {
     truss.add_node_3d("n2", L, 0.0, 0.0).expect("n2");
     truss.add_element("t1", "n1", "n2", None).expect("truss");
     assert_eq!(
-        truss.set_element_release("t1", Some(EndRelease { start: true, end: false })).expect_err("truss release").code,
+        truss.set_element_release("t1", Some(EndRelease { start: true, end: false })).expect_err("truss release").code(),
         "element/release-requires-beam"
     );
 }

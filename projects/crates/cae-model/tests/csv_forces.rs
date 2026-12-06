@@ -99,6 +99,6 @@ fn invalid_station_counts_are_rejected() {
     let model = simply_supported_beam();
     let solution = solve(&model).expect("solve");
     let error = export_csv_with_stations(&model, &solution, &directory, 1).expect_err("one station");
-    assert_eq!(error.code, "analysis/invalid-stations");
+    assert_eq!(error.code(), "analysis/invalid-stations");
     assert!(!directory.join("nodes.csv").exists(), "a rejected export must not write tables");
 }

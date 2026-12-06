@@ -154,27 +154,27 @@ fn fin_tip_converges_to_the_analytic_cosh_solution() {
 fn convection_inputs_use_stable_error_codes() {
     let mut missing_ambient = convective_bar();
     missing_ambient.ambient_temperature = None;
-    assert_eq!(solve_heat(&missing_ambient).expect_err("missing ambient").code, "heat/missing-ambient");
+    assert_eq!(solve_heat(&missing_ambient).expect_err("missing ambient").code(), "heat/missing-ambient");
     assert!(missing_ambient.validate().iter().any(|issue| issue.code == "heat/missing-ambient"));
 
     let mut missing_perimeter = convective_bar();
     missing_perimeter.elements[0].perimeter = None;
-    assert_eq!(solve_heat(&missing_perimeter).expect_err("missing perimeter").code, "heat/missing-perimeter");
+    assert_eq!(solve_heat(&missing_perimeter).expect_err("missing perimeter").code(), "heat/missing-perimeter");
     assert!(missing_perimeter.validate().iter().any(|issue| issue.code == "heat/missing-perimeter"));
 
     let mut negative_convection = convective_bar();
     negative_convection.elements[0].convection = Some(-1.0);
-    assert_eq!(solve_heat(&negative_convection).expect_err("negative convection").code, "heat/invalid-convection");
+    assert_eq!(solve_heat(&negative_convection).expect_err("negative convection").code(), "heat/invalid-convection");
     assert!(negative_convection.validate().iter().any(|issue| issue.code == "heat/invalid-convection"));
 
     let mut zero_perimeter = convective_bar();
     zero_perimeter.elements[0].perimeter = Some(0.0);
-    assert_eq!(solve_heat(&zero_perimeter).expect_err("zero perimeter").code, "heat/invalid-perimeter");
+    assert_eq!(solve_heat(&zero_perimeter).expect_err("zero perimeter").code(), "heat/invalid-perimeter");
     assert!(zero_perimeter.validate().iter().any(|issue| issue.code == "heat/invalid-perimeter"));
 
     let mut bad_ambient = convective_bar();
     bad_ambient.ambient_temperature = Some(f64::NAN);
-    assert_eq!(solve_heat(&bad_ambient).expect_err("non-finite ambient").code, "heat/invalid-ambient");
+    assert_eq!(solve_heat(&bad_ambient).expect_err("non-finite ambient").code(), "heat/invalid-ambient");
     assert!(bad_ambient.validate().iter().any(|issue| issue.code == "heat/invalid-ambient"));
 
     let mut valid = convective_bar();
