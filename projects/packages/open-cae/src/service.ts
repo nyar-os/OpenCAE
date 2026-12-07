@@ -131,10 +131,9 @@ function translate(error: unknown): OpenCAEError {
         return error;
     }
     const message = error instanceof Error ? error.message : String(error);
-    const separator = message.indexOf(': ');
-    const code = separator > 0 ? message.slice(0, separator) : '';
-    if (knownCodes.has(code)) {
-        return new OpenCAEError(code as OpenCAEErrorCode, message.slice(separator + 2));
+    const nativeCode = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
+    if (typeof nativeCode === 'string' && knownCodes.has(nativeCode)) {
+        return new OpenCAEError(nativeCode as OpenCAEErrorCode, message, { cause: error });
     }
     return new OpenCAEError('native/error', message, { cause: error });
 }

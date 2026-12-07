@@ -115,7 +115,7 @@ fn options_from(value: Option<&Value>) -> Result<OpenCaeOptions> {
 }
 
 fn fail(error: CaeError) -> Error {
-    Error::new(error.to_string())
+    Error::new(error.message()).code(error.code())
 }
 
 fn respond<T: Serialize>(ctx: &CallContext, value: &T) -> Result<JsValue> {
